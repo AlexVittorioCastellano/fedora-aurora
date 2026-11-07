@@ -5,17 +5,24 @@
 %global lib %{_libexecdir}/aurora-steam-native
 Name: aurora-steam-native
 Version: 0
-Release: 4.git9054e3a%{?dist}
+Release: 5.git9054e3a%{?dist}
 Summary: Valve's native ARM64 Steam client in a 4 KiB page process tree
 License: MIT
 URL: https://github.com/aurora-silicon/aurora-steam-native
 Source0: aurora-steam-native-%{commit}.tar.gz
 Source1: steam
 Source2: steam.desktop
+Source3: aurora-play
+Source4: proton-env
+Source5: test-play.py
+Source6: test-installer.py
+Patch0: native-proton.patch
 BuildArch: noarch
 BuildRequires: python3 desktop-file-utils
 Requires: aurora-userpages
 Requires: python3
+Requires: aurora-proton
+Requires: python3-gobject gtk4 libadwaita
 # Steam's UI modules link against GTK 2.
 Requires: gtk2
 # Valve's runtime carries libibus and lsof for x86 only; the ARM64 client takes
@@ -29,7 +36,7 @@ Recommends: fex-emu-thunks
 Recommends: mesa-aurora-fex-guest
 Recommends: mesa-vulkan-drivers
 # Aurora Play
-Recommends: python3-gobject gtk4 libadwaita
+Recommends: mangohud
 Recommends: libnotify
 
 %description
@@ -56,10 +63,11 @@ Games it starts run under GameMode when gamemoded is available; set
 AURORA_STEAM_GAMEMODE=0 in the environment to start them without it.
 
 %prep
-%autosetup -n aurora-steam-native-%{commit}
+%autosetup -p1 -n aurora-steam-native-%{commit}
 find . -name __pycache__ -prune -exec rm -rf {} +
 sed -e 's,@LIBDIR@,%{lib},' -e 's,@USERPAGES@,%{_bindir}/userpages,' \
     -e 's|@USER4K_HINT@|turn it on with sudo grubby --update-kernel=ALL --args=user4k=on and reboot|' %{SOURCE1} > steam
+sed 's|@LIBDIR@|%{lib}|g' %{SOURCE3} > aurora-play
 
 %build
 
@@ -74,7 +82,9 @@ install -Dm644 share/applications/org.aurorasilicon.Play.desktop %{buildroot}%{l
 install -Dm644 share/icons/hicolor/scalable/apps/org.aurorasilicon.Play.svg %{buildroot}%{lib}/share/icons/hicolor/scalable/apps/org.aurorasilicon.Play.svg
 install -Dm755 steam %{buildroot}%{_bindir}/steam
 mkdir -p %{buildroot}%{_bindir}
-ln -s ../libexec/aurora-steam-native/bin/aurora-play %{buildroot}%{_bindir}/aurora-play
+install -Dm755 aurora-play %{buildroot}%{_bindir}/aurora-play
+install -Dm644 %{SOURCE4} %{buildroot}%{lib}/proton-env
+ln -s %{_libexecdir}/aurora-proton/prepare-proton %{buildroot}%{lib}/prepare-proton
 install -Dm644 %{SOURCE2} %{buildroot}%{_datadir}/applications/steam.desktop
 install -Dm644 share/applications/org.aurorasilicon.Play.desktop %{buildroot}%{_datadir}/applications/org.aurorasilicon.Play.desktop
 install -Dm644 share/icons/hicolor/scalable/apps/org.aurorasilicon.Play.svg %{buildroot}%{_datadir}/icons/hicolor/scalable/apps/org.aurorasilicon.Play.svg
@@ -89,6 +99,8 @@ grep -q '^lib=%{lib}$' %{buildroot}%{_bindir}/steam
 for t in tests/test-steam-native4k-launch-env.py tests/test-offline-installer.py tests/test-aurora-play-settings.py; do
   python3 -I "$t"
 done
+python3 %{SOURCE5} bin/aurora-play
+python3 %{SOURCE6} install-steam-arm64.py
 
 %files
 %license LICENSES/MIT.txt
@@ -103,6 +115,11 @@ done
 %{_datadir}/applications/steam.desktop
 
 %changelog
+* Sun Nov 29 2026 Aurora Silicon <hey@djdev.me> - 0-5.git9054e3a
+- Prepare a writable native Aurora Proton tool by default, retain owner
+  compatibility-tool overrides and settings, and discover native tools in Play.
+- Require Play's actual GTK dependencies; offer Stats only with native MangoHud.
+
 * Wed Nov 25 2026 Ryan Murray <ryan@aurorasilicon.org> - 0-4.git9054e3a
 - Refresh to aurora-steam-native 9054e3a1.
 
