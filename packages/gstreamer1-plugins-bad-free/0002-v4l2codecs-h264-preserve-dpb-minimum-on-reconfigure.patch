@@ -1,0 +1,19 @@
+diff --git a/subprojects/gst-plugins-bad/sys/v4l2codecs/gstv4l2codech264dec.c b/subprojects/gst-plugins-bad/sys/v4l2codecs/gstv4l2codech264dec.c
+--- a/subprojects/gst-plugins-bad/sys/v4l2codecs/gstv4l2codech264dec.c
++++ b/subprojects/gst-plugins-bad/sys/v4l2codecs/gstv4l2codech264dec.c
+@@ -287,7 +287,6 @@
+     gst_v4l2_codec_allocator_detach (self->src_allocator);
+     g_clear_object (&self->src_allocator);
+     g_clear_object (&self->src_pool);
+-    self->min_pool_size = 0;
+   }
+ }
+ 
+@@ -298,6 +297,7 @@
+ 
+   gst_v4l2_codec_h264_dec_streamoff (self);
+   gst_v4l2_codec_h264_dec_reset_allocation (self);
++  self->min_pool_size = 0;
+ 
+   if (self->output_state)
+     gst_video_codec_state_unref (self->output_state);
