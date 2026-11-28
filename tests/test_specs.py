@@ -1108,7 +1108,7 @@ class SpecTests(unittest.TestCase):
                 for name, headers in programs.items():
                     for header in headers:
                         h = binfmt_handler(handlers, header)
-                        self.assertEqual((h['name'], h['interpreter'], h['flags']), (name, '/usr/bin/FEX', 'POCF'))
+                        self.assertEqual((h['name'], h['interpreter'], h['flags']), (name, '/usr/bin/FEX', 'POF'))
                 aarch64 = b'\x7fELF\x02\x01\x01' + bytes(9) + struct.pack('<HH', 2, 183)
                 self.assertIsNone(binfmt_handler(handlers, aarch64))
         # Without the masks (fex-emu 2610-6), binfmt-dispatcher's handlers won.
@@ -1118,9 +1118,9 @@ class SpecTests(unittest.TestCase):
         handlers = binfmt_registrations({'/usr/lib/binfmt.d': {**fex, **dispatcher}, '/etc/binfmt.d': dict(dispatcher)})
         self.assertEqual(binfmt_handler(handlers, x86_elf_header(32))['name'], 'binfmt-dispatcher-x86')
         # The build checks its own handlers against the same fields.
-        self.assertIn('grep -Eqx ":FEX-$arch:M:0:[^:]+:[^:]+:%{_bindir}/FEX:POCF" %{buildroot}%{_binfmtdir}/FEX-$arch.conf\n', spec)
+        self.assertIn('grep -Eqx ":FEX-$arch:M:0:[^:]+:[^:]+:%{_bindir}/FEX:POF" %{buildroot}%{_binfmtdir}/FEX-$arch.conf\n', spec)
         for text in fex.values():
-            self.assertRegex(text, r'\A:FEX-x86(_64)?:M:0:[^:]+:[^:]+:/usr/bin/FEX:POCF\n\Z')
+            self.assertRegex(text, r'\A:FEX-x86(_64)?:M:0:[^:]+:[^:]+:/usr/bin/FEX:POF\n\Z')
         self.assertIn('/etc/binfmt.d', (d / 'README.aurora').read_text())
 
     def test_fex_userpages_passes_the_programs_own_arguments(self):

@@ -297,9 +297,9 @@ grep -q '%{fex_describe}' %{buildroot}%{steamtool}/VERSIONS.txt
 LD_LIBRARY_PATH=%{buildroot}%{_libdir} %{buildroot}%{_bindir}/FEXGetConfig --version | tee version.txt
 grep -qx '%{fex_describe}' version.txt
 # FEX's own x86 handlers: FEX itself, which is handed the program open (O),
-# keeps its argv[0] (P) and takes its credentials (C).
+# keeps its argv[0] (P), stays fixed (F), and runs without C (caller credentials).
 for arch in x86 x86_64; do
-  grep -Eqx ":FEX-$arch:M:0:[^:]+:[^:]+:%{_bindir}/FEX:POCF" %{buildroot}%{_binfmtdir}/FEX-$arch.conf
+  grep -Eqx ":FEX-$arch:M:0:[^:]+:[^:]+:%{_bindir}/FEX:POF" %{buildroot}%{_binfmtdir}/FEX-$arch.conf
   # binfmt-dispatcher's handler of the same name registers nothing.
   test -z "$(grep -Ev '^(#.*)?$' %{buildroot}%{_sysconfdir}/binfmt.d/zz-binfmt-dispatcher-$arch.conf)"
 done
