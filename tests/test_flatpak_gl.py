@@ -79,6 +79,25 @@ class FlatpakGlHelperTests(unittest.TestCase):
         self.assertEqual(self.run_helper('enable').returncode, 0)
         self.assertEqual(self.installed(), [f'{ID}/aarch64/26.08'])
 
+    def test_overrides_cover_both_sandbox_architectures_and_disable_cleanly(self):
+        self.package_repo('26.08')
+        result = self.run_helper('enable')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        values = dict(line.split('=', 1) for line in self.overrides.read_text().splitlines()
+                      if '=' in line)
+        gl = '/usr/lib/{arch}-linux-gnu/GL'
+        self.assertEqual(values['VK_DRIVER_FILES'].split(':'), [
+            f'{gl.format(arch=arch)}/vulkan/icd.d/{driver}_icd.{arch}.json'
+            for arch in ('aarch64', 'x86_64') for driver in ('asahi', 'lvp')])
+        self.assertEqual(values['__EGL_VENDOR_LIBRARY_FILENAMES'].split(':'), [
+            f'{gl.format(arch=arch)}/glvnd/egl_vendor.d/50_mesa.json'
+            for arch in ('aarch64', 'x86_64')])
+        self.assertEqual(values['LIBGL_DRIVERS_PATH'].split(':'), [
+            f'{gl.format(arch=arch)}/lib/dri' for arch in ('aarch64', 'x86_64')])
+        result = self.run_helper('disable')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(self.overrides.exists())
+
     def test_a_package_without_the_repository_restores_gl_default(self):
         # An upgrade to a build without --with repo removes the older package's
         # repository; its GL.aurora (an older Mesa) must not stay active.

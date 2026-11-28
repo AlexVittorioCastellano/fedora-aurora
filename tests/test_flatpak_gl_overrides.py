@@ -17,10 +17,16 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 HELPER = ROOT / 'packages/aurora-flatpak-gl/aurora-flatpak-gl'
 GL = '/usr/lib/aarch64-linux-gnu/GL'
-OWNED = (
+LEGACY = (
     f'VK_DRIVER_FILES={GL}/vulkan/icd.d/asahi_icd.aarch64.json:{GL}/vulkan/icd.d/lvp_icd.aarch64.json',
     f'__EGL_VENDOR_LIBRARY_FILENAMES={GL}/glvnd/egl_vendor.d/50_mesa.json',
     f'LIBGL_DRIVERS_PATH={GL}/lib/dri',
+)
+X86_GL = '/usr/lib/x86_64-linux-gnu/GL'
+OWNED = (
+    f'{LEGACY[0]}:{X86_GL}/vulkan/icd.d/asahi_icd.x86_64.json:{X86_GL}/vulkan/icd.d/lvp_icd.x86_64.json',
+    f'{LEGACY[1]}:{X86_GL}/glvnd/egl_vendor.d/50_mesa.json',
+    f'{LEGACY[2]}:{X86_GL}/lib/dri',
 )
 ADMIN = '[Environment]\nVK_DRIVER_FILES=/admin/custom.json\nOTHER=keep\n[Context]\nshared=network;\n'
 
@@ -214,6 +220,12 @@ class OverrideCleanupTests(unittest.TestCase):
         self.assert_retry()
 
     def test_preserves_admin_groups_values_and_metadata(self):
+        before = self.metadata()
+        self.assert_retry()
+        self.assertEqual(self.metadata(), before)
+
+    def test_cleans_legacy_aarch64_values_and_preserves_admin_settings(self):
+        self.overrides.write_text('[Environment]\n' + '\n'.join(LEGACY) + '\n' + ADMIN)
         before = self.metadata()
         self.assert_retry()
         self.assertEqual(self.metadata(), before)

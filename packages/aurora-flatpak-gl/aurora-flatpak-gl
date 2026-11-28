@@ -17,15 +17,23 @@
 # single extension's. GL.aurora has a higher priority than GL.default, so it
 # owns those file names whenever it is installed for the app's runtime; for a
 # runtime branch it was not built for, the same paths fall back to GL.default.
+# Global overrides cover both architectures. Each sandbox provides its own GL
+# directory; the loaders skip paths for the other architecture.
 set -u
 repo=${AURORA_FLATPAK_GL_REPO:-/usr/share/aurora-flatpak-gl/repo}
 remote=aurora-gl
 id=org.freedesktop.Platform.GL.aurora
 gl=/usr/lib/aarch64-linux-gnu/GL
+gl_x86_64=/usr/lib/x86_64-linux-gnu/GL
 overrides=${AURORA_FLATPAK_GL_OVERRIDES:-/var/lib/flatpak/overrides/global}
-env_vk="VK_DRIVER_FILES=$gl/vulkan/icd.d/asahi_icd.aarch64.json:$gl/vulkan/icd.d/lvp_icd.aarch64.json"
-env_egl="__EGL_VENDOR_LIBRARY_FILENAMES=$gl/glvnd/egl_vendor.d/50_mesa.json"
-env_dri="LIBGL_DRIVERS_PATH=$gl/lib/dri"
+# Keep the values from earlier releases so disable also cleans up an upgrade
+# that never ran enable (including a package built without a repository).
+legacy_vk="VK_DRIVER_FILES=$gl/vulkan/icd.d/asahi_icd.aarch64.json:$gl/vulkan/icd.d/lvp_icd.aarch64.json"
+legacy_egl="__EGL_VENDOR_LIBRARY_FILENAMES=$gl/glvnd/egl_vendor.d/50_mesa.json"
+legacy_dri="LIBGL_DRIVERS_PATH=$gl/lib/dri"
+env_vk="$legacy_vk:$gl_x86_64/vulkan/icd.d/asahi_icd.x86_64.json:$gl_x86_64/vulkan/icd.d/lvp_icd.x86_64.json"
+env_egl="$legacy_egl:$gl_x86_64/glvnd/egl_vendor.d/50_mesa.json"
+env_dri="$legacy_dri:$gl_x86_64/lib/dri"
 
 repo_refs() {
   local d=$repo/refs/heads/runtime/$id/aarch64
@@ -92,7 +100,8 @@ remove_overrides() {
   # Check the redirection separately: a shell open failure can also return 1,
   # whereas grep returning 1 means the filter validly selected no lines.
   if exec {output_fd}>"$tmp"; then
-    grep -vxF -e "$env_vk" -e "$env_egl" -e "$env_dri" "$overrides" >&"$output_fd" || filter_rc=$?
+    grep -vxF -e "$env_vk" -e "$env_egl" -e "$env_dri" \
+      -e "$legacy_vk" -e "$legacy_egl" -e "$legacy_dri" "$overrides" >&"$output_fd" || filter_rc=$?
     exec {output_fd}>&- || filter_rc=2
   else
     filter_rc=2
