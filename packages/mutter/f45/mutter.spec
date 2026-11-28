@@ -20,7 +20,7 @@
 
 Name:          mutter
 Version:       51.1
-Release:       26%{?dist}.aurora
+Release:       27%{?dist}.aurora
 Summary:       Window and compositing manager based on Clutter
 
 # Automatically converted from old format: GPLv2+ - review is highly recommended.
@@ -94,6 +94,9 @@ Patch58:       0058-backends-backlight-sysfs-Perceptual-CIE-1931-scale-for-linea
 Patch59:       0059-backends-native-Apply-the-touchpad-scroll-speed-sett.patch
 # Upstream 5bdc78fd (MR !5432): ref-white backlight use-after-free on monitor hotplug
 Patch60:       0060-backlight-ref-white-Fix-use-after-free-on-monitor-hotplug.patch
+
+# Aurora: guard against outputs without a logical monitor during DRM lease reconfiguration
+Patch61:       0061-drm-lease-ignore-outputs-without-a-monitor.patch
 
 BuildRequires: cvt
 BuildRequires: desktop-file-utils
@@ -312,6 +315,9 @@ xvfb-run -a meson test -C %{_vpath_builddir} --no-rebuild --print-errorlogs --nu
 %{_libexecdir}/mutter-devkit
 
 %changelog
+* Sat Nov 28 2026 Ryan Murray <ryan@aurorasilicon.org> - 51.1-27.aurora
+- Guard meta_monitor_is_for_lease against outputs without a logical monitor.
+
 * Sat Nov 28 2026 Ryan Murray <ryan@aurorasilicon.org> - 51.1-26.aurora
 - Skip the stacking tests map-after-headless and map-fixed-size in %check.
   On the same 51.1-25 sources each failed one native F45 attempt and
