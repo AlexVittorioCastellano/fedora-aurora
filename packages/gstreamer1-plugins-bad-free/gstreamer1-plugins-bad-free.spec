@@ -30,7 +30,7 @@
 
 Name:           gstreamer1-plugins-bad-free
 Version:        1.28.9
-Release:        1%{?dist}.aurora1
+Release:        1%{?dist}.aurora2
 Summary:        GStreamer streaming media framework "bad" plugins
 
 # main code is LGPL-2.1-or-later AND LGPL-2.0-or-later
@@ -60,6 +60,7 @@ Patch0:          openh264-add-license-file.patch
 
 # Report an unsupported VP9 inter-frame resize to the application.
 Patch900:        0001-codecs-vp9-error-on-unsupported-inter-frame-resize.patch
+Patch901:        0002-v4l2codecs-p210.diff
 
 BuildRequires:  meson >= 0.48.0
 BuildRequires:  gcc-c++
@@ -69,6 +70,7 @@ BuildRequires:  libatomic
 %endif
 BuildRequires:  gstreamer1-devel >= %{version}
 BuildRequires:  gstreamer1-plugins-base-devel >= %{version}
+BuildRequires:  aurora-gstvideo-devel-p210%{?_isa} = 1
 
 BuildRequires:  check
 BuildRequires:  gettext-devel
@@ -176,6 +178,8 @@ BuildRequires:  pkgconfig(zxing)
 %endif
 
 Requires:       %{name}-libs%{?_isa} = %{version}-%{release}
+# libgstv4l2codecs consumes the P210 format table in libgstvideo.
+Requires:       aurora-gstvideo-p210%{?_isa} = 1
 Provides:       gstreamer1-vaapi = %{version}-%{release}
 Obsoletes:      gstreamer1-vaapi < 1.26.11-2
 
