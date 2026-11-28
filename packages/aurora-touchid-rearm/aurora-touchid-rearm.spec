@@ -1,7 +1,7 @@
-%global commit 0996f01f55c64cfebadb5b48602690ca9d5f72aa
+%global commit 068b56677595bd5db90769c633f3cb21d91da27d
 Name:           aurora-touchid-rearm
 Version:        1
-Release:        5%{?dist}
+Release:        6%{?dist}
 Summary:        Re-arm Touch ID with the password after a lockout
 
 License:        GPL-2.0-only
@@ -83,6 +83,11 @@ systemctl --no-reload preset aurora-touchid-boot.service >/dev/null 2>&1 || :
 %{_presetdir}/80-aurora-touchid-rearm.preset
 
 %changelog
+* Sun Nov 29 2026 Ryan Murray <ryan@aurorasilicon.org> - 1-6
+- The first password at the local login screen after a restart arms Touch ID
+  even before the account has enrolled a finger (aurora-sep-userspace#47).
+- aurora-touchid-boot.service: DefaultDependencies=no.
+
 * Tue Nov 10 2026 Ryan Murray <ryan@aurorasilicon.org> - 1-5
 - aurora-touchid-boot.service is ordered before fprintd only, not before the
   display manager and user sessions (aurora-sep-userspace#20): every match
