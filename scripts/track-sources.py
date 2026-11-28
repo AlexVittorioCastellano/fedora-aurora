@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 ARCHIVE_RECIPES = (
     'alsa-ucm-conf-aurora', 'aurora-bless', 'aurora-camera-denoise',
     'aurora-diag', 'aurora-firstboot', 'aurora-kbd-light', 'aurora-neo-platform-config',
-    'aurora-xart', 'speakerguardd-v2', 'upower-aurora',
+    'aurora-speaker-upgrade', 'aurora-xart', 'speakerguardd-v2', 'upower-aurora',
 )
 RECIPES = {'kernel-aurora': 'kernel-aurora', 'aura': 'aura', 'mesa-aurora': 'mesa-aurora',
            'fex-emu': 'fex-emu', 'aurora-steam-native': 'aurora-steam-native',
@@ -39,12 +39,12 @@ GUEST = 'mesa-aurora-fex-guest'
 FLATPAK_GL = 'aurora-flatpak-gl'
 
 
-def guard_snapshot_release(text, commit):
+def guard_snapshot_release(text, commit, key='speakerguardd-v2'):
     date = re.search(r'^%global snapdate (\d{8})$', text, re.M)
     release = re.fullmatch(r'0\.(\d+)\.%\{snapdate\}git%\{shortcommit\}%\{\?dist\}',
                            tl.spec_field(text, 'Release'))
     if not date or not release:
-        raise ValueError('speakerguardd-v2: invalid snapshot Release or snapdate')
+        raise ValueError(f'{key}: invalid snapshot Release or snapdate')
     return int(release[1]), f'0.{release[1]}.{date[1]}git{commit[:12]}'
 
 
@@ -54,9 +54,9 @@ def update_recipe(root, item, today):
     spec = root / 'packages' / RECIPES[key] / f'{RECIPES[key]}.spec'
     original = spec.read_text()
     previous = (tl.spec_field(original, 'Version'), tl.spec_field(original, 'Release').split('%')[0])
-    guard_snapshot = key == 'speakerguardd-v2'
+    guard_snapshot = key in ('speakerguardd-v2', 'aurora-speaker-upgrade')
     if guard_snapshot:
-        counter, previous_release = guard_snapshot_release(original, item['old'])
+        counter, previous_release = guard_snapshot_release(original, item['old'], key)
         previous = previous[0], previous_release
     # Earlier %changelog entries are history: never rewrite them.
     head, marker, history = original.partition('\n%changelog\n')
