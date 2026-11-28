@@ -36,7 +36,8 @@ PACKAGES = {
     ]),
     "components/base.xml": ("Common", [
         "aurora-release", "aurora-repos", "aurora-logos", "aurora-platform", "aurora-remix-scripts",
-        "aurora-firstboot", "aurora-secboot", "aurora-sep", "libfprint", "mesa-aurora-dri-drivers", "mesa-aurora-vulkan-drivers",
+        "aurora-firstboot", "aurora-secboot", "aurora-sep", "libfprint", "mesa-aurora-dri-drivers", "mesa-aurora-vulkan-drivers", "mesa-aurora-va-drivers",
+        "amd-gpu-firmware", "intel-gpu-firmware", "nvidia-gpu-firmware",
         # Flatpak apps load GL and Vulkan from the runtime's GL extension, not
         # the host: without GL.aurora they run Flathub's GL.default Mesa.
         "aurora-flatpak-gl",
@@ -60,12 +61,12 @@ PACKAGES = {
 # The Fedora hardware-support collection includes the stock firmware bundle.
 # The installer provisions firmware for the target Mac separately.
 STOCK_FIRMWARE = [
-    "linux-firmware", "amd-gpu-firmware", "amd-ucode-firmware",
+    "linux-firmware", "amd-ucode-firmware",
     "atheros-firmware", "brcmfmac-firmware", "cirrus-audio-firmware",
-    "intel-audio-firmware", "intel-gpu-firmware", "intel-npu-firmware",
+    "intel-audio-firmware", "intel-npu-firmware",
     "iwlbluetooth-firmware", "iwlegacy-firmware", "iwlwifi-dvm-firmware",
     "iwlwifi-mld-firmware", "iwlwifi-mvm-firmware", "libertas-firmware",
-    "mt7xxx-firmware", "nvidia-gpu-firmware", "nxpwireless-firmware",
+    "mt7xxx-firmware", "nxpwireless-firmware",
     "qcom-firmware", "qcom-wwan-firmware", "realtek-firmware", "tiwilink-firmware",
 ]
 EXCLUDED = {
@@ -98,7 +99,7 @@ REPLACED = {
     "asahi-platform-metapackage", "asahi-repos", "fedora-asahi-remix-scripts",
     "asahi-scripts", "dracut-asahi", "asahi-fwupdate", "python3-asahi_firmware",
     "linux-firmware-vendor", "update-m1n1",
-    "alsa-ucm-asahi", "mesa-dri-drivers", "mesa-vulkan-drivers",
+    "alsa-ucm-asahi", "mesa-dri-drivers", "mesa-vulkan-drivers", "mesa-va-drivers",
     "fedora-release", "fedora-release-workstation", "fedora-release-kde",
 }
 
