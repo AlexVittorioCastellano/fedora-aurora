@@ -85,7 +85,7 @@ class SpecTests(unittest.TestCase):
         pins = json.loads((ROOT / 'sources.json').read_text())
         for spec in (ROOT / 'packages').glob('*/*.spec'):
             extras = pins.get(spec.parent.name, {}).get('extra_sources', {})
-            fetched = {record["archive_file"] if "archive_file" in record else f"{name}-{record['commit']}.tar.gz" for name, record in extras.items()}
+            fetched = {record.get("archive_file", f"{name}-{record['commit']}.tar.gz") for name, record in extras.items()}
             fetched |= distgit_inputs(spec.parent)
             with self.subTest(spec=spec.name):
                 for kind, value in re.findall(r'^(Source\d*|Patch\d*):\s+(\S+)', spec.read_text(), re.M):

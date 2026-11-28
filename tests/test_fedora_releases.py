@@ -165,7 +165,7 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(new['mutter']['version'], '51.1')
         for name in fedoralib.package_names(ROOT):
             spec = fedoralib.recipe_files(ROOT, name, 45)[name + '.spec']
-            fetched = {record['archive_file'] if 'archive_file' in record else f"{key}-{record['commit']}.tar.gz"
+            fetched = {record.get('archive_file', f"{key}-{record['commit']}.tar.gz")
                        for key, record in new.get(name, {}).get('extra_sources', {}).items()}
             files = fedoralib.recipe_files(ROOT, name, 45)
             if 'distgit.json' in files:
