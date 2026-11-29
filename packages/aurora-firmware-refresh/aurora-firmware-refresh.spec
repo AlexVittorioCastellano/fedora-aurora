@@ -1,8 +1,8 @@
-%global commit 4085a62eadbbd296f3acab00ec8890baab370e2d
+%global commit b2383137c7f6049ca3652722a2346dd928d54c45
 %global refreshdir %{_prefix}/lib/aurora-firmware-refresh
 
 Name: aurora-firmware-refresh
-Version: 20261125
+Version: 20261128
 Release: 2%{?dist}
 Summary: Refresh the firmware supplied by the Aurora installer
 License: MIT
@@ -54,12 +54,16 @@ PYTHONPATH=%{buildroot}%{refreshdir} %{python3} -B %{SOURCE2}
 %{refreshdir}/
 
 %changelog
-* Thu Nov 26 2026 DjDeveloperr <hey@djdev.me> - 20261125-2
+* Sun Nov 29 2026 DjDeveloperr <hey@djdev.me> - 20261128-2
 - On the aurora-secboot secure path, with a vendor firmware pin in place,
   refuse and change nothing: what a refresh adds comes from the ESP, which
   nothing can check, and the pin follows only verified files. The owner
   removes the pin to accept the ESP's content; the refresh then rebuilds
   the UKIs, which pin the new archive.
+
+* Sat Nov 28 2026 Ryan Murray <ryan@aurorasilicon.org> - 20261128-1
+- Refresh to aurora-installer b2383137 (N1 support in the shared Wi-Fi
+  firmware tool, aurora-installer#266).
 
 * Wed Nov 25 2026 Ryan Murray <ryan@aurorasilicon.org> - 20261125-1
 - Refresh to aurora-installer 4085a62e.

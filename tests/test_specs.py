@@ -497,6 +497,9 @@ class SpecTests(unittest.TestCase):
         self.assertIn('secboot_sign.pubkey(os.urandom(32))', secure)
         self.assertIn('SECBOOT=audit SECBOOT_FLAVOUR=secure SECBOOT_PUBKEY=../aurora-stage1/nobody.pub', secure)
         self.assertIn('cp build/aura.bin ../aurora-stage1/aura-secure-raw.bin\n', secure)
+        self.assertIn('cp build/aura-boot.macho ../aurora-stage1/aura-secure-boot.macho\n', secure)
+        self.assertIn('install -Dm644 ../aurora-stage1/aura-secure-boot.macho '
+                      '%{buildroot}%{_datadir}/aura/stage1/aura-secure-boot.macho\n', spec)
         self.assertIn('ESP_STAGE2=1', build.split('make clean', 2)[2])
         install = spec.split('%install', 1)[1].split('%files', 1)[0]
         self.assertIn('install -Dm644 ../aurora-stage1/aura-secure-raw.bin '
@@ -830,6 +833,12 @@ class SpecTests(unittest.TestCase):
         self.assertIn('%{_presetdir}/50-aurora-speaker-upgrade.preset', upgrade)
         preset = (ROOT / 'packages/aurora-speaker-upgrade/50-aurora-speaker-upgrade.preset').read_text()
         self.assertRegex(preset, r'(?m)^enable aurora-speaker-upgrade\.service$')
+        # %systemd_post presets on the first install only: installs from before
+        # the preset get it once, on the upgrade from an older build.
+        post = upgrade.split('%triggerpostun -- aurora-speaker-upgrade < 0.1-0.27\n', 1)
+        self.assertEqual(len(post), 2)
+        self.assertTrue(post[1].startswith(
+            'systemctl --no-reload --preset-mode=enable-only preset aurora-speaker-upgrade.service'))
         audio = (ROOT / 'packages/aurora-audio/aurora-audio.spec').read_text()
         self.assertRegex(audio, r'(?m)^Requires: speakersafetyd speakerguardd$')
         self.assertIn('Obsoletes: speakerguardd-v2 < 1.0.0~alpha.1-0.33\n', audio)

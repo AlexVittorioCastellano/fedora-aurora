@@ -16,14 +16,17 @@ policies in `/usr/share/dnf5/vendors.d/aurora*.conf`. `aurora-release` and `auro
 it, so a Fedora Asahi Remix system that takes Aurora's platform packages gets the repository and the
 policies together. An image built for another channel keeps its own baseurl in the config file.
 
-The feed publishes only `44/`. dnf resolves `$releasever` for the release it is installing, so
-`dnf system-upgrade download --releasever=45` asks for `45/` and stops with
-`Failed to download metadata ... for repository "aurora"` until that tree exists. Otherwise dnf would
-skip the repository, and with the `--allowerasing` it suggests, the upgrade removes `aurora-release` and
-replaces Aurora's packages with Fedora's where it can. A refresh also fails when the site cannot be
-reached, as with Fedora's own repositories. Upgrading before an Aurora tree exists takes an explicit
-`--disablerepo=aurora`. A new Fedora release needs `<release>/<channel>/aarch64` published (the
-producer scripts write `44/` today) and an `aurora-release` for it.
+The feed publishes signed Testing repositories for Fedora 44 and 45. The Fedora 45 endpoint is
+`https://aurorasilicon.org/fedora-aurora/45/testing/aarch64`; Stable and Edge remain Fedora 44 only.
+dnf resolves `$releasever` for the release it is installing, so
+`dnf system-upgrade download --releasever=45` selects that endpoint on the Testing channel.
+This feed's availability does not by itself qualify an installed-system release upgrade.
+For an unpublished release or channel, dnf stops with
+`Failed to download metadata ... for repository "aurora"` rather than skipping Aurora's packages.
+Skipping the repository with `--disablerepo=aurora`, especially with `--allowerasing`, can remove
+`aurora-release` and replace Aurora's packages with Fedora's where it can. A refresh also fails when
+the site cannot be reached, as with Fedora's own repositories. A new Fedora release needs
+`<release>/<channel>/aarch64` published and an `aurora-release` for it.
 
 Packages and the repository metadata are both signature-checked: `gpgcheck=1` in the repo file, and
 `repo_gpgcheck=1` with `auto_import_local_keys=1` in a dnf5 repository override,
@@ -89,9 +92,76 @@ prevents replacement of the candidate. After a trial boot commits, the rest of t
 ordinary boot and package updates can stage the next candidate. Records written by 20261107-1 are named
 after the kernel version and still block the candidate whose hash they contain.
 
+### Only the Stage 2 that Stage 1 loads, and never an older aura
+
+Stage 1 loads the one ESP path in its own configuration, which Linux cannot read. Before it writes a
+trial, a `.next` file or a replacement, the updater checks that this boot shows Stage 1 loads the target
+(`m1n1/boot.bin`, or `m1n1/boot-ctxr.bin` on a Mach-O Mac). If it doesn't, the updater writes nothing to
+the ESP. When the live image's recorded DT ABI generation is still compatible with the new kernel (or the
+live image has no attempt record, as on a lab Stage 2), the kernel is still installed, and the updater
+says which file Stage 1 loads instead, for example
+`Stage 1 loads aura/stage2.bin, not m1n1/boot-ctxr.bin: not touching the boot chain`. When the live
+image's attempt record declares an older DT ABI generation than the new kernel requires, the updater
+refuses the update and keeps `/boot/dtb` unchanged.
+
+- Stage 1 from aura 1.0.0b12 on records the SHA-256 of the image it loaded in
+  `/chosen/aurora,boot-security` (`stage1`, `next-stage`). The target, without an `aura_sig` trailer,
+  must have that hash. With such a Stage 1 and no usable record, nothing is written.
+- Stage 1 from 1.0.0b4 to 1.0.0b11 leaves only the running Stage 2's version
+  (`/chosen/asahi,m1n1-stage2-version`). The target must exist and be built as that version.
+- Older Stage 1s keep the paths the installer enrolls.
+
+The candidate's aura (its `##aura_ver##` tag) must not be an older release than the running Stage 2:
+1.0.0b12 does not replace 1.0.0b13, and 1.0.0b13 does not replace 1.0.0b13.1. Builds of the same release
+have no known order and are not refused. To install an older aura on purpose, run
+`sudo update-aura --allow-downgrade` once. The Stage 1 check still applies.
+
+A trial that this updater armed and that never booted is withdrawn when it fails either check, so the
+next boot uses the configured Stage 2.
+
 `journalctl -u aurora-stage2-commit -u aurora-stage2-guard` shows the outcome. After a failed trial,
 inspect the retained candidate and receipt before making any manual recovery change. A new package
 transaction does not remove a fallback kernel or reset a recorded trial attempt.
+
+## Speaker protection on existing installs
+
+An ordinary `dnf upgrade` delivers amp nodes through the kernel's DTBs. The
+Stage 2 updater handles the ESP, and the next boot handles the trial. Neither
+step needs the installer or the startup-firmware upgrade tool. Systems with
+custom Stage 2 inputs need to verify which DTB actually boots.
+
+Fedora presets `aurora-speaker-upgrade.service` for the first boot with the
+updated packages. The service reads the Mac's identity and calibration,
+fetches that board's tuning from the pinned Apple restore image, and runs the
+v2 self-check on speakers with a qualifying record. If the network or speaker
+card is unavailable, the boot unit can try again on a later boot. The restore
+image data stays on the Mac.
+
+For an offline Stage 2 rehearsal, run `scripts/test-speaker-stage2-upgrade
+--help`. Supply the baseline and candidate `kernel-aurora-core` RPMs and the
+`aura`, U-Boot and `update-aura` RPMs. It checks the amp count in both device
+trees, the candidate bytes in Stage 2, and a simulated healthy commit. An
+unpublished DTB can be tested with `--candidate-dtb`. Omit that option to test
+what the kernel RPM actually contains.
+
+For the older-package enablement check, run `scripts/test-speaker-upgrade-preset`
+with the old and candidate `aurora-speaker-upgrade` RPMs in a disposable Fedora
+container. Enable the repositories that supply the candidate's matching
+dependencies inside the container. The fixture checks the real RPM transition
+and leaves the service unstarted.
+
+Use a disposable install on the target Mac to check the first migration.
+Record the boot ID, old package versions, boot entry and live Stage 2 hash.
+Run `dnf upgrade` and record the staged Stage 2 hash before rebooting normally.
+After the reboot, verify the boot ID changed, the new kernel is running,
+the staged hash is now live, the previous image matches the original hash,
+and the live device tree exposes the speaker DAI and amps.
+
+Use `journalctl -b -u aurora-speaker-upgrade -u speakerguardd-v2` to verify
+the automatic fetch from the pinned IPSW, a passing silent self-check, and
+`protection ready`. Check that `speakerguardd-v2.service` is active. The
+supervisor reports readiness while idle and grants the speaker lease during
+protected playback.
 
 ## DT ABI generations
 
@@ -185,7 +255,7 @@ checked.
 | `track-sources.yml` | every 30 min (`TRACK_SOURCES`), manual | Moves `aura`, `kernel-aurora`, `mesa-aurora` to their branch tips in one PR (spec `%global commit`, `Version`, `Release`, `%changelog`), dispatches `rpms.yml` and `checks.yml`, merges when green (`AUTO_MERGE_SOURCES`), mirrors archives to `source-cache` |
 | `rpms.yml` | push, PR, manual | Native RPM builds; attests every RPM |
 | `publish.yml` | after a main build and every 6 h (`AUTO_PUBLISH_TESTING`), manual | Newest qualifying build per package, merged with the newest snapshot, version-checked, signed in `testing-signing`, released with an attestation. **It no longer deploys by itself**: it deploys only with `AUTO_DEPLOY_TESTING` or `deploy=yes` |
-| `deploy-snapshot.yml` | manual or called | Serves a snapshot's signed metadata on `testing` or `stable` (both channels are rebuilt into one Pages site), verifies signatures, attestation and the live repository's versions, records `channels.json` |
+| `deploy-snapshot.yml` | manual or called | Serves a snapshot's signed metadata on `testing` or `stable` (Fedora 45: Testing only; channels are rebuilt into one Pages site), verifies signatures, attestation and the live repository's versions, records `channels.json` |
 | `promote.yml` | manual | `stable` gets what `testing` serves, after a `stable-promotion` reviewer approves |
 | `images.yml` | manual or after a testing deploy (`AUTO_IMAGES`) | Builds an image; `channel` sets its repository URL |
 | `publish-payload.yml` | manual | Signed installer payload release from a successful image run; catalog adoption stays manual |
@@ -201,6 +271,15 @@ gh workflow run promote.yml -R aurora-silicon/fedora-aurora --ref main
 
 `publish.yml -f build-run='<ids>' -f base-release=<tag> -f release-tag=<tag>` still works, and now needs
 `-f deploy=yes` to go live as it used to.
+
+For Fedora 45 Testing, select the release explicitly (both workflows default to Fedora 44):
+
+```sh
+gh workflow run publish.yml -R aurora-silicon/fedora-aurora --ref main -f fedora-release=45 -f deploy=yes
+gh workflow run deploy-snapshot.yml -R aurora-silicon/fedora-aurora --ref main -f fedora-release=45 -f channel=testing -f release-tag=testing-f45-YYYYMMDD.N
+```
+
+The second command deploys an existing signed snapshot instead of publishing a new one.
 
 ## Notes
 

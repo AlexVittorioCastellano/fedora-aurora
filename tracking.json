@@ -17,6 +17,11 @@
       "branch": "master",
       "merge": "manual"
     },
+    "aurora-camera-denoise": {
+      "repository": "aurora-silicon/camera-denoise",
+      "branch": "main",
+      "merge": "manual"
+    },
     "aurora-diag": {
       "repository": "aurora-silicon/aurora-diag",
       "branch": "main",
@@ -39,6 +44,11 @@
     },
     "aurora-xart": {
       "repository": "aurora-silicon/aurora-xart",
+      "branch": "main",
+      "merge": "manual"
+    },
+    "speakerguardd-v2": {
+      "repository": "aurora-silicon/speakerguardd",
       "branch": "main",
       "merge": "manual"
     },
