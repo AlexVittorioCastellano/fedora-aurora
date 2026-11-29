@@ -30,7 +30,7 @@
 
 Name:           gstreamer1-plugins-bad-free
 Version:        1.28.9
-Release:        1%{?dist}.aurora1
+Release:        1%{?dist}.aurora2
 Summary:        GStreamer streaming media framework "bad" plugins
 
 # main code is LGPL-2.1-or-later AND LGPL-2.0-or-later
@@ -60,6 +60,8 @@ Patch0:          openh264-add-license-file.patch
 
 # Report an unsupported VP9 inter-frame resize to the application.
 Patch900:        0001-codecs-vp9-error-on-unsupported-inter-frame-resize.patch
+# Preserve the stream DPB minimum across H.264 capture pool reconfiguration.
+Patch901:        0002-v4l2codecs-h264-preserve-dpb-minimum-on-reconfigure.patch
 
 BuildRequires:  meson >= 0.48.0
 BuildRequires:  gcc-c++
@@ -933,6 +935,9 @@ EOF
 
 
 %changelog
+* Sat Nov 28 2026 Ryan Murray <ryan@aurorasilicon.org> - 1.28.9-1.aurora2
+- Preserve the stream-derived H.264 DPB minimum across CAPTURE pool reconfiguration and reset it at decoder stop.
+
 * Wed Nov 25 2026 Ryan Murray <ryan@aurorasilicon.org> - 1.28.9-1.aurora1
 - Report unsupported VP9 inter-frame format changes after draining queued output.
 
