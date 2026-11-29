@@ -52,6 +52,8 @@ install -Dm644 %{_sourcedir}/90-aurora-peripherals.preset %{buildroot}/usr/lib/s
 * Thu Nov 26 2026 DjDeveloperr <hey@djdev.me> - 44-6
 - On a signed boot, unpack only the vendor firmware archive whose digest
   the UKI command line names (aurora.vendorfw=); refuse any other.
+- Mount the ESP with the functions the initramfs carries
+  (/usr/share/aurora-vendor-firmware), not the rootfs-only asahi-scripts link.
 
 * Tue Nov 24 2026 Ryan Murray <ryan@aurorasilicon.org> - 44-5
 - Require the Aurora vendor firmware loader.

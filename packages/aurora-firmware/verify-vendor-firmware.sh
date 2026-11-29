@@ -57,9 +57,11 @@ aurora_verify_vendorfw() (
         warn ":: Aurora: timed out waiting for the NVMe device; vendor firmware not loaded"
         return 0
     fi
+    # The asahi-firmware dracut module copies only this directory into the
+    # initramfs; /usr/share/asahi-scripts is a rootfs-only compat link.
     if ! (
         # shellcheck source=/dev/null
-        . "$root/usr/share/asahi-scripts/functions.sh"
+        . "$root/usr/share/aurora-vendor-firmware/functions.sh"
         mount_sys_esp "$esp"
     ); then
         warn ":: Aurora: cannot mount the system ESP; vendor firmware not loaded"

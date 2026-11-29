@@ -88,7 +88,7 @@ class VendorFirmwareHandoffTests(unittest.TestCase):
         (self.root / "proc/device-tree/chosen").mkdir(parents=True)
         (self.root / "proc/device-tree/chosen/asahi,efi-system-partition").write_bytes(b"uuid\0")
         (self.root / "sys/bus/platform/drivers/nvme-apple/a.nvme/nvme/nvme0/nvme0n1").mkdir(parents=True)
-        functions = self.root / "usr/share/asahi-scripts/functions.sh"
+        functions = self.root / "usr/share/aurora-vendor-firmware/functions.sh"
         functions.parent.mkdir(parents=True)
         # The ESP below stands in for the mounted one.
         functions.write_text('mount_sys_esp() { mkdir -p "$1"; }\n')
@@ -179,6 +179,18 @@ class VendorFirmwareHandoffTests(unittest.TestCase):
             self.assertIn(tool, tools)
         spec = (PACKAGE / "aurora-firmware.spec").read_text()
         self.assertIn("verify-vendor-firmware.sh", spec)
+
+    def test_hook_sources_the_functions_the_initramfs_carries(self):
+        # J473 row at 72172a47: the hook sourced /usr/share/asahi-scripts,
+        # a rootfs-only link the initramfs lacks, so every signed boot
+        # failed to mount the ESP. The asahi-firmware module copies only
+        # the aurora-vendor-firmware directory.
+        hook = (PACKAGE / "verify-vendor-firmware.sh").read_text()
+        self.assertNotIn("/usr/share/asahi-scripts/", hook)
+        self.assertIn('. "$root/usr/share/aurora-vendor-firmware/functions.sh"', hook)
+        vendor = (PACKAGE.parent / "aurora-vendor-firmware/aurora-vendor-firmware.spec").read_text()
+        self.assertIn("s|/usr/share/asahi-scripts|/usr/share/aurora-vendor-firmware|g", vendor)
+        self.assertIn("%{buildroot}%{_datadir}/aurora-vendor-firmware/functions.sh", vendor)
 
 
 if __name__ == "__main__":
