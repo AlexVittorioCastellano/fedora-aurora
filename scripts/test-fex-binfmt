@@ -198,7 +198,7 @@ fex_handlers_only() {
   for arch in x86 x86_64; do
     grep -qx enabled "$binfmt/FEX-$arch"
     grep -qx 'interpreter /usr/bin/FEX' "$binfmt/FEX-$arch"
-    grep -qx 'flags: POCF' "$binfmt/FEX-$arch"
+    grep -qx 'flags: POF' "$binfmt/FEX-$arch"
   done
 }
 
