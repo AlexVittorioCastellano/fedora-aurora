@@ -16,6 +16,7 @@ Source5: paste-1.0.14.tar.gz
 Source6: rustc-hash-2.1.1.tar.gz
 Patch0: 0001-radv-amdgpu-pad-page-cpu-page-size.patch
 Patch1: 0002-compiler-rust-bindings-no-lto.patch
+Patch2: 0003-intel-lto-test-fixes.patch
 ExclusiveArch: aarch64
 BuildRequires: gcc gcc-c++ clang clang-devel systemd-devel llvm-devel lld rust cargo bindgen-cli cbindgen
 BuildRequires: meson ninja-build python3-mako python3-pyyaml python3-packaging
