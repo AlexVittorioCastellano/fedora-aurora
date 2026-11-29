@@ -52,6 +52,11 @@
       "branch": "main",
       "merge": "manual"
     },
+    "aurora-speaker-upgrade": {
+      "repository": "aurora-silicon/speakerguardd",
+      "branch": "main",
+      "merge": "manual"
+    },
     "upower-aurora": {
       "repository": "aurora-silicon/upower",
       "branch": "main",
