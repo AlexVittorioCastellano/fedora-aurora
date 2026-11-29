@@ -1,4 +1,4 @@
-%global commit d0355b1d4aabbda605da5def13af1097310f6d45
+%global commit 068b56677595bd5db90769c633f3cb21d91da27d
 Name:           aurora-touchid-rearm
 Version:        1
 Release:        6%{?dist}
@@ -83,8 +83,10 @@ systemctl --no-reload preset aurora-touchid-boot.service >/dev/null 2>&1 || :
 %{_presetdir}/80-aurora-touchid-rearm.preset
 
 %changelog
-* Sat Nov 28 2026 Ryan Murray <ryan@aurorasilicon.org> - 1-6
-- Refresh to aurora-sep-userspace d0355b1d (set DefaultDependencies=no on aurora-touchid-boot.service).
+* Sun Nov 29 2026 Ryan Murray <ryan@aurorasilicon.org> - 1-6
+- The first password at the local login screen after a restart arms Touch ID
+  even before the account has enrolled a finger (aurora-sep-userspace#47).
+- aurora-touchid-boot.service: DefaultDependencies=no.
 
 * Tue Nov 10 2026 Ryan Murray <ryan@aurorasilicon.org> - 1-5
 - aurora-touchid-boot.service is ordered before fprintd only, not before the
