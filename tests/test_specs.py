@@ -1423,6 +1423,9 @@ class SpecTests(unittest.TestCase):
                 path.chmod(0o755)
             script(client / 'steamrtarm64/steam', '')
             script(lib / 'bin/steam-native4k', 'exec sleep 60\n')
+            # The real launcher environment, with the optional aurora-proton absent.
+            shutil.copyfile(ROOT / 'packages/aurora-steam-native/proton-env', lib / 'proton-env')
+            script(lib / 'prepare-proton', 'exit 3\n')
             script(root / 'userpages', '')
             script(stubs / 'busctl', f'echo "busctl $*" >> {log}\n'
                    'case "$*" in *ListActivatableNames*) echo \'as 2 "org.freedesktop.DBus" "com.feralinteractive.GameMode"\';; esac\n')

@@ -16,12 +16,15 @@ Source3: aurora-play
 Source4: proton-env
 Source5: test-play.py
 Source6: test-installer.py
+Source7: prepare-proton
 Patch0: native-proton.patch
 BuildArch: noarch
 BuildRequires: python3 desktop-file-utils
 Requires: aurora-userpages
 Requires: python3
-Requires: aurora-proton
+# Optional: Steam and Play prepare it only when it is installed (~620 MiB
+# download and ~2 GiB per user on first launch).
+Recommends: aurora-proton
 Requires: python3-gobject gtk4 libadwaita
 # Steam's UI modules link against GTK 2.
 Requires: gtk2
@@ -68,6 +71,7 @@ find . -name __pycache__ -prune -exec rm -rf {} +
 sed -e 's,@LIBDIR@,%{lib},' -e 's,@USERPAGES@,%{_bindir}/userpages,' \
     -e 's|@USER4K_HINT@|turn it on with sudo grubby --update-kernel=ALL --args=user4k=on and reboot|' %{SOURCE1} > steam
 sed 's|@LIBDIR@|%{lib}|g' %{SOURCE3} > aurora-play
+sed 's|@PROTON@|%{_datadir}/aurora-proton/current|g' %{SOURCE7} > prepare-proton
 
 %build
 
@@ -84,7 +88,7 @@ install -Dm755 steam %{buildroot}%{_bindir}/steam
 mkdir -p %{buildroot}%{_bindir}
 install -Dm755 aurora-play %{buildroot}%{_bindir}/aurora-play
 install -Dm644 %{SOURCE4} %{buildroot}%{lib}/proton-env
-ln -s %{_libexecdir}/aurora-proton/prepare-proton %{buildroot}%{lib}/prepare-proton
+install -Dm755 prepare-proton %{buildroot}%{lib}/prepare-proton
 install -Dm644 %{SOURCE2} %{buildroot}%{_datadir}/applications/steam.desktop
 install -Dm644 share/applications/org.aurorasilicon.Play.desktop %{buildroot}%{_datadir}/applications/org.aurorasilicon.Play.desktop
 install -Dm644 share/icons/hicolor/scalable/apps/org.aurorasilicon.Play.svg %{buildroot}%{_datadir}/icons/hicolor/scalable/apps/org.aurorasilicon.Play.svg
@@ -93,7 +97,11 @@ install -Dm644 share/icons/hicolor/scalable/apps/org.aurorasilicon.Play.svg %{bu
 desktop-file-validate %{buildroot}%{_datadir}/applications/steam.desktop
 desktop-file-validate %{buildroot}%{_datadir}/applications/org.aurorasilicon.Play.desktop
 bash -n %{buildroot}%{_bindir}/steam
-if grep -n '@[A-Z0-9_]*@' %{buildroot}%{_bindir}/steam; then exit 1; fi
+for f in %{buildroot}%{_bindir}/steam %{buildroot}%{_bindir}/aurora-play %{buildroot}%{lib}/prepare-proton; do
+  bash -n "$f"
+  if grep -n '@[A-Z0-9_]*@' "$f"; then exit 1; fi
+done
+bash -n %{buildroot}%{lib}/proton-env
 grep -q '^userpages=${AURORA_USERPAGES_LAUNCHER:-%{_bindir}/userpages}$' %{buildroot}%{_bindir}/steam
 grep -q '^lib=%{lib}$' %{buildroot}%{_bindir}/steam
 for t in tests/test-steam-native4k-launch-env.py tests/test-offline-installer.py tests/test-aurora-play-settings.py; do
@@ -116,8 +124,10 @@ python3 %{SOURCE6} install-steam-arm64.py
 
 %changelog
 * Sun Nov 29 2026 Aurora Silicon <hey@djdev.me> - 0-5.git9054e3a
-- Prepare a writable native Aurora Proton tool by default, retain owner
-  compatibility-tool overrides and settings, and discover native tools in Play.
+- Prepare a writable native Aurora Proton tool when aurora-proton is installed
+  (Recommends, not Requires), retain owner compatibility-tool overrides and
+  settings, and discover native tools in Play. If preparation fails, Steam and
+  Play still start, without the tool.
 - Require Play's actual GTK dependencies; offer Stats only with native MangoHud.
 
 * Wed Nov 25 2026 Ryan Murray <ryan@aurorasilicon.org> - 0-4.git9054e3a
