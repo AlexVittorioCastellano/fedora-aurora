@@ -1,7 +1,7 @@
-%global commit a8c68c27c448ff39c915b46b8d33c53f2c56b705
+%global commit ca824f8db4d5a79a8221c054649f52a5b37af94d
 Name: aurora-audio
 Version: 4.1
-Release: 18%{?dist}
+Release: 19%{?dist}
 Summary: Aurora Apple Silicon audio profiles
 License: MIT
 URL: https://github.com/aurora-silicon/asahi-audio
@@ -53,6 +53,8 @@ if grep -Eq 'graph[^"/]*\.json|RawSpeakers|asahi-lock-volume' "$wp"; then
     echo '99-asahi.conf still creates or locks a speaker path' >&2; exit 1
 fi
 test ! -e check-root/usr/share/wireplumber/scripts/device/asahi-lock-volume.lua
+test ! -e check-root/usr/share/wireplumber/scripts/device/asahi-keep-profile.lua
+test -s check-root/usr/share/wireplumber/scripts/device/asahi-jack-switch.lua
 # Every filter the rules create is installed: the microphone graphs.
 for f in $(grep -o '/usr/share/asahi-audio/[^"]*' "$wp"); do
     test -s "check-root$f"
@@ -75,6 +77,14 @@ install -Dm644 %{SOURCE3} %{buildroot}%{_datadir}/wireplumber/wireplumber.conf.d
 %{_prefix}/lib/dracut/modules.d/90aurora-audio/
 
 %changelog
+* Mon Nov 30 2026 Ryan Murray <ryan@aurorasilicon.org> - 4.1-19
+- Move to asahi-audio ca824f8d: let the built-in card go off when nothing of
+  it is available (asahi-audio#36), lower the J415 microphone final boost by
+  9 dB (#37), switch to the headphone jack on plug across every Mac via
+  asahi-jack-switch.lua (#44), and attach the J714 microphone graph to the
+  t8152-aop-audio HPAI card (#45).
+- Refresh 0001-install-no-speaker-graphs.patch against ca824f8d (0 fuzz).
+
 * Sat Nov 28 2026 Ryan Murray <ryan@aurorasilicon.org> - 4.1-18
 - speakerguardd v2 is the speaker stack of every install: require it and
   aurora-speaker-upgrade, and obsolete the speakersafetyd 2.0.1-1 and
