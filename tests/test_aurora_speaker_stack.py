@@ -43,6 +43,34 @@ class SpeakerStackTests(unittest.TestCase):
         self.mod.write_selection("sgv2", self.cfg)
         self.assertEqual(self.mod.read_selection(self.cfg), ("sgv2", True))
 
+    def _rpm_q(self, installed_after):
+        calls = {"n": 0}
+        def run_cmd(cmd, *a, **k):
+            if cmd[:2] == ["rpm", "-q"]:
+                calls["n"] += 1
+                ok = installed_after and calls["n"] > 1
+                return mock.Mock(returncode=0 if ok else 1, stdout="", stderr="")
+            return mock.Mock(returncode=0, stdout="", stderr="")
+        return run_cmd
+
+    def test_fedora_install_excludes_retired_aurora_builds(self):
+        with mock.patch.object(self.mod, "run_cmd", side_effect=self._rpm_q(True)), \
+             mock.patch.object(self.mod.shutil, "which", return_value="/usr/bin/dnf5"), \
+             mock.patch.object(self.mod.subprocess, "run", return_value=mock.Mock(returncode=0)) as run:
+            self.mod.install_speakersafetyd("fedora")
+        args = run.call_args[0][0]
+        self.assertIn("--exclude=speakersafetyd-*.aurora*", args)
+        self.assertEqual(args[-1], "speakersafetyd")
+
+    def test_fedora_install_nothing_to_do_is_an_error(self):
+        # dnf answers "Nothing to do" with exit 0 when only the obsoleted
+        # Aurora build is visible: the tool must not carry on without the package.
+        with mock.patch.object(self.mod, "run_cmd", side_effect=self._rpm_q(False)), \
+             mock.patch.object(self.mod.shutil, "which", return_value="/usr/bin/dnf5"), \
+             mock.patch.object(self.mod.subprocess, "run", return_value=mock.Mock(returncode=0)):
+            with self.assertRaises(RuntimeError):
+                self.mod.install_speakersafetyd("fedora")
+
     def test_invalid_stack_in_config_raises(self):
         self.cfg.parent.mkdir(parents=True, exist_ok=True)
         self.cfg.write_text("stack=bogus\n", encoding="utf-8")
