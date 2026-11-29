@@ -19,6 +19,13 @@ jobs:
         with:
           ref: ${{ github.event_name == 'pull_request_target' && format('refs/pull/{0}/merge', github.event.pull_request.number) || '' }}
           persist-credentials: false
+      - name: Verify the PR merge ref matches this event
+        if: github.event_name == 'pull_request_target'
+        env:
+          WANT: ${{ github.event.pull_request.head.sha }}
+        run: |
+          got=$(git cat-file -p HEAD | sed -n 's/^parent //p' | sed -n 2p)
+          [ "$got" = "$WANT" ] || { echo "::error::refs/pull merge ref is for head $got, this event is for $WANT (the PR moved or this is a stale re-run; the newest run covers the current head)"; exit 1; }
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: '3.12'
@@ -51,6 +58,13 @@ jobs:
           ref: ${{ github.event_name == 'pull_request_target' && format('refs/pull/{0}/merge', github.event.pull_request.number) || '' }}
           fetch-depth: 0
           persist-credentials: false
+      - name: Verify the PR merge ref matches this event
+        if: github.event_name == 'pull_request_target'
+        env:
+          WANT: ${{ github.event.pull_request.head.sha }}
+        run: |
+          got=$(git cat-file -p HEAD | sed -n 's/^parent //p' | sed -n 2p)
+          [ "$got" = "$WANT" ] || { echo "::error::refs/pull merge ref is for head $got, this event is for $WANT (the PR moved or this is a stale re-run; the newest run covers the current head)"; exit 1; }
       - name: Vendor change policies with vendor changes switched off
         run: |
           docker run --rm -v "$PWD:/src:ro" registry.fedoraproject.org/fedora:${{ matrix.release }} \
@@ -74,6 +88,13 @@ jobs:
         with:
           ref: ${{ github.event_name == 'pull_request_target' && format('refs/pull/{0}/merge', github.event.pull_request.number) || '' }}
           persist-credentials: false
+      - name: Verify the PR merge ref matches this event
+        if: github.event_name == 'pull_request_target'
+        env:
+          WANT: ${{ github.event.pull_request.head.sha }}
+        run: |
+          got=$(git cat-file -p HEAD | sed -n 's/^parent //p' | sed -n 2p)
+          [ "$got" = "$WANT" ] || { echo "::error::refs/pull merge ref is for head $got, this event is for $WANT (the PR moved or this is a stale re-run; the newest run covers the current head)"; exit 1; }
       - name: The closure check refuses a kernel whose Requires the set cannot satisfy
         run: |
           docker run --rm -v "$PWD:/src:ro" registry.fedoraproject.org/fedora:${{ matrix.release }} \
@@ -89,6 +110,13 @@ jobs:
         with:
           ref: ${{ github.event_name == 'pull_request_target' && format('refs/pull/{0}/merge', github.event.pull_request.number) || '' }}
           persist-credentials: false
+      - name: Verify the PR merge ref matches this event
+        if: github.event_name == 'pull_request_target'
+        env:
+          WANT: ${{ github.event.pull_request.head.sha }}
+        run: |
+          got=$(git cat-file -p HEAD | sed -n 's/^parent //p' | sed -n 2p)
+          [ "$got" = "$WANT" ] || { echo "::error::refs/pull merge ref is for head $got, this event is for $WANT (the PR moved or this is a stale re-run; the newest run covers the current head)"; exit 1; }
       - name: Aurora repository refreshes and updates without key prompts
         run: |
           docker run --rm -v "$PWD:/src:ro" registry.fedoraproject.org/fedora:${{ matrix.release }} \
@@ -106,6 +134,13 @@ jobs:
           ref: ${{ github.event_name == 'pull_request_target' && format('refs/pull/{0}/merge', github.event.pull_request.number) || '' }}
           fetch-depth: 0
           persist-credentials: false
+      - name: Verify the PR merge ref matches this event
+        if: github.event_name == 'pull_request_target'
+        env:
+          WANT: ${{ github.event.pull_request.head.sha }}
+        run: |
+          got=$(git cat-file -p HEAD | sed -n 's/^parent //p' | sed -n 2p)
+          [ "$got" = "$WANT" ] || { echo "::error::refs/pull merge ref is for head $got, this event is for $WANT (the PR moved or this is a stale re-run; the newest run covers the current head)"; exit 1; }
       - name: dnf adds the FEX guest Mesa; FEX's RootFS follows its provider under systemd
         run: |
           set -euo pipefail
@@ -145,6 +180,13 @@ jobs:
           ref: ${{ github.event_name == 'pull_request_target' && format('refs/pull/{0}/merge', github.event.pull_request.number) || '' }}
           fetch-depth: 0
           persist-credentials: false
+      - name: Verify the PR merge ref matches this event
+        if: github.event_name == 'pull_request_target'
+        env:
+          WANT: ${{ github.event.pull_request.head.sha }}
+        run: |
+          got=$(git cat-file -p HEAD | sed -n 's/^parent //p' | sed -n 2p)
+          [ "$got" = "$WANT" ] || { echo "::error::refs/pull merge ref is for head $got, this event is for $WANT (the PR moved or this is a stale re-run; the newest run covers the current head)"; exit 1; }
       - name: FEX's handlers alone run x86 programs beside binfmt-dispatcher, with the programs' own arguments
         run: |
           set -euo pipefail
@@ -186,6 +228,13 @@ jobs:
           ref: ${{ github.event_name == 'pull_request_target' && format('refs/pull/{0}/merge', github.event.pull_request.number) || '' }}
           fetch-depth: 0
           persist-credentials: false
+      - name: Verify the PR merge ref matches this event
+        if: github.event_name == 'pull_request_target'
+        env:
+          WANT: ${{ github.event.pull_request.head.sha }}
+        run: |
+          got=$(git cat-file -p HEAD | sed -n 's/^parent //p' | sed -n 2p)
+          [ "$got" = "$WANT" ] || { echo "::error::refs/pull merge ref is for head $got, this event is for $WANT (the PR moved or this is a stale re-run; the newest run covers the current head)"; exit 1; }
       - name: Download and authenticate candidate inputs
         run: |
           set -euo pipefail
