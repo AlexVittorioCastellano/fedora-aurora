@@ -90,8 +90,16 @@ class VendorFirmwareHandoffTests(unittest.TestCase):
         (self.root / "sys/bus/platform/drivers/nvme-apple/a.nvme/nvme/nvme0/nvme0n1").mkdir(parents=True)
         functions = self.root / "usr/share/aurora-vendor-firmware/functions.sh"
         functions.parent.mkdir(parents=True)
-        # The ESP below stands in for the mounted one.
-        functions.write_text('mount_sys_esp() { mkdir -p "$1"; }\n')
+        # The ESP below stands in for the mounted one. Like the real
+        # mount_sys_esp on a quiet boot, it mounts and then returns 1: its
+        # last command is info, whose test fails when it stays quiet.
+        functions.write_text('mount_sys_esp() {\n'
+                             '    mkdir -p "$1"\n'
+                             '    [ -e "$AURORA_INITRD_ROOT/esp-fails" ] ||\n'
+                             '        echo "/dev/nvme0n1p1 $1 vfat rw 0 0" >> "$AURORA_INITRD_ROOT/proc/mounts"\n'
+                             '    return 1\n'
+                             '}\n')
+        (self.root / "proc/mounts").write_text("")
         self.bin = Path(directory.name) / "bin"
         self.bin.mkdir()
         for tool in ("modprobe", "umount", "sleep"):
@@ -158,6 +166,12 @@ class VendorFirmwareHandoffTests(unittest.TestCase):
         self.assertIn(b"<3>Aurora: the vendor firmware on the ESP does not match the digest", stderr)
         self.assertEqual(self.firmware(), [])
         self.assertFalse((self.root / "etc/initrd-release").exists())
+
+    def test_signed_boot_that_cannot_mount_the_esp_refuses_it(self):
+        (self.root / "esp-fails").write_text("")
+        stderr = self.boot(f"quiet aurora.vendorfw={self.digest}")
+        self.assertIn(b"Aurora: cannot mount the system ESP", stderr)
+        self.assertEqual(self.firmware(), [])
 
     def test_signed_boot_without_a_trusted_archive_refuses_it(self):
         for value in ["none", "", self.digest.upper(), self.digest[:-1], "sha512:" + self.digest[7:]]:

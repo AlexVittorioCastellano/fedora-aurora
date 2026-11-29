@@ -59,11 +59,15 @@ aurora_verify_vendorfw() (
     fi
     # The asahi-firmware dracut module copies only this directory into the
     # initramfs; /usr/share/asahi-scripts is a rootfs-only compat link.
-    if ! (
+    # mount_sys_esp's status says nothing: it ends with info, which returns
+    # 1 on a quiet boot after a good mount, and its set -e is off under a
+    # condition. Whether the ESP is mounted is the answer.
+    (
         # shellcheck source=/dev/null
         . "$root/usr/share/aurora-vendor-firmware/functions.sh"
         mount_sys_esp "$esp"
-    ); then
+    ) || :
+    if ! grep -q " $esp " "$root/proc/mounts"; then
         warn ":: Aurora: cannot mount the system ESP; vendor firmware not loaded"
         return 0
     fi
