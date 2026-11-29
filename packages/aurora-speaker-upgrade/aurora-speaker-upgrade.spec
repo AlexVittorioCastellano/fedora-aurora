@@ -1,10 +1,10 @@
-%global commit 89b6e40e6dab5bee69790d783a11628f85591338
+%global commit e0672aca6aa310bfecfd5c581043e016b085239a
 %global shortcommit %{lua:print(string.sub(rpm.expand("%{commit}"), 1, 12))}
-%global snapdate 20261127
+%global snapdate 20261128
 
 Name: aurora-speaker-upgrade
 Version: 0.1
-Release: 0.29.%{snapdate}git%{shortcommit}%{?dist}
+Release: 0.30.%{snapdate}git%{shortcommit}%{?dist}
 Summary: Move the speakers to speakerguardd v2 with this Mac's own tuning
 # The vendored installer collector (asahi_firmware) and the AEA range port
 # (from macos-firmware-extract) are MIT as well.
@@ -69,6 +69,9 @@ systemctl --no-reload --preset-mode=enable-only preset aurora-speaker-upgrade.se
 %{_presetdir}/50-aurora-speaker-upgrade.preset
 
 %changelog
+* Sat Nov 28 2026 Ryan Murray <ryan@aurorasilicon.org> - 0.1-0.30.20261128gite0672aca6aa3
+- Co-pin to speakerguardd main e0672aca: #294 (no fallback to the older speaker daemons), #299 (a boot run waits for the speaker card and the restore image), #295 (migration after the Stage 2 commit), #297, #283, #290, #285, #286, #275.
+
 * Sat Nov 28 2026 Ryan Murray <ryan@aurorasilicon.org> - 0.1-0.29.20261127git89b6e40e6dab
 - speakerguardd v2 is the only speaker stack: require it, and say that a
   Mac whose self-check refuses keeps its speakers at the kernel's floor

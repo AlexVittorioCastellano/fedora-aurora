@@ -3,7 +3,7 @@
 
 Name: aurora-platform
 Version: 44
-Release: 56%{?dist}
+Release: 57%{?dist}
 Summary: Aurora Apple Silicon hardware stack
 License: MIT
 URL: https://github.com/aurora-silicon/fedora-aurora
@@ -60,6 +60,7 @@ Source132: force-click-preview-extension.js
 Source133: force-click-preview-metadata.json
 Source134: org.gnome.shell.extensions.force-click-preview.gschema.xml
 Source135: 60_aurora-force-click.gschema.override
+Source136: 60-aurora-gpu-switcheroo.hwdb
 
 %description
 Aurora Apple Silicon hardware stack.
@@ -178,6 +179,7 @@ install -Dm755 %{SOURCE128} %{buildroot}%{_libexecdir}/aurora/aurora-irq-steerab
 install -Dm644 %{SOURCE103} %{buildroot}%{_udevrulesdir}/61-aurora-dmi-id.rules
 install -Dm644 %{SOURCE111} %{buildroot}%{_udevrulesdir}/62-aurora-gpu-render-only.rules
 install -Dm644 %{SOURCE104} %{buildroot}%{_udevhwdbdir}/60-aurora-dmi-vendor.hwdb
+install -Dm644 %{SOURCE136} %{buildroot}%{_udevhwdbdir}/60-aurora-gpu-switcheroo.hwdb
 install -Dm755 %{SOURCE105} %{buildroot}%{_prefix}/lib/dracut/modules.d/91aurora-usb4/module-setup.sh
 install -Dm755 %{SOURCE106} %{buildroot}%{_prefix}/lib/dracut/modules.d/91aurora-early-kms/module-setup.sh
 install -Dm755 %{SOURCE107} %{buildroot}%{_prefix}/lib/dracut/modules.d/91aurora-early-kms/aurora-early-kms.sh
@@ -300,6 +302,7 @@ fi
 %{_datadir}/glib-2.0/schemas/org.gnome.shell.extensions.force-click-preview.gschema.xml
 %{_datadir}/glib-2.0/schemas/60_aurora-force-click.gschema.override
 %{_udevhwdbdir}/60-aurora-dmi-vendor.hwdb
+%{_udevhwdbdir}/60-aurora-gpu-switcheroo.hwdb
 %{_prefix}/lib/systemd/system.conf.d/90-aurora-reboot-watchdog.conf
 %{_prefix}/lib/dracut/modules.d/91aurora-usb4/
 %{_prefix}/lib/dracut/modules.d/91aurora-early-kms/
@@ -325,11 +328,15 @@ fi
 %files -n aurora-extra-hardware-firmware
 
 %changelog
-* Sat Nov 28 2026 Ryan Murray <ryan@aurorasilicon.org> - 44-56
+* Sun Nov 29 2026 Ryan Murray <ryan@aurorasilicon.org> - 44-57
 - speakerguardd v2 is the only speaker protection: stop requiring
   speakersafetyd and speakerguardd 0.1, and require aurora-audio 4.1-18,
   which retires them, with speakerguardd-v2 0.63 and
   aurora-speaker-upgrade 0.29.
+
+* Sat Nov 28 2026 Ryan Murray <ryan@aurorasilicon.org> - 44-56
+- Add 60-aurora-gpu-switcheroo.hwdb so switcheroo-control names Apple Silicon
+  platform GPUs instead of falling back to "Unknown Graphics Controller".
 
 * Thu Nov 26 2026 Ryan Murray <ryan@aurorasilicon.org> - 44-55
 - Install the AVD firmware with the platform core and its VA-API driver.
