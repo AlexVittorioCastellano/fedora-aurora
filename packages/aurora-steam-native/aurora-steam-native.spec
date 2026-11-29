@@ -33,6 +33,8 @@ Requires: gtk2
 # lsof for its web UI transport).
 Requires: ibus-libs
 Requires: lsof
+# flock(1) holds the Aurora Proton use lease for a Steam or Play session.
+Requires: util-linux-core
 # x86 Linux titles run through FEX; their GPU driver is the guest Mesa.
 Requires: fex-emu
 Recommends: fex-emu-thunks

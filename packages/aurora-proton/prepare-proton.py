@@ -14,7 +14,6 @@ import subprocess
 import sys
 import tarfile
 import tempfile
-import time
 import urllib.request
 
 
@@ -114,7 +113,7 @@ def managed_target(target, source):
     raise FileExistsError(f'refusing to overwrite existing compatibility tool: {target}')
 
 
-def prepare(source, data, cache, offline=None):
+def prepare(source, data, cache, offline=None, lease=None):
     source = Path(source).resolve(strict=True)
     manifest = json.loads((source / 'manifest.json').read_text())
     if (manifest.get('schema') != 1
@@ -130,7 +129,7 @@ def prepare(source, data, cache, offline=None):
     target = root / source.name
     with installation_lock(root):
         if managed_target(target, source):
-            prune(root, target)
+            prune(root, target, lease)
             return target
         replacement = source / 'ntdll.so'
         if digest(replacement) != manifest['ntdll_sha256']:
@@ -162,49 +161,46 @@ def prepare(source, data, cache, offline=None):
                 raise FileExistsError(f'compatibility-tool target appeared during installation: {target}')
             if not managed_target(target, source):
                 raise ValueError('Proton installation did not publish a complete tool')
-        prune(root, target)
+        prune(root, target, lease)
         return target
 
 
-# A copy of a removed revision is kept this long after it was first seen
-# obsolete, so a launcher that resolved it just before the upgrade has
-# started Steam (and so shows up in the process scan) before it is removed.
-PRUNE_GRACE_SECONDS = 24 * 60 * 60
-
-
 def in_use(path):
-    """True if a running process uses path.
+    """True if a running process of this user uses path.
 
-    Covers a mapped file, executable or working directory inside it, a
-    command-line argument inside it (an interpreter running its proton
-    script) and an environment value naming it (Steam and every child it
-    starts inherit STEAM_EXTRA_COMPAT_TOOLS_PATHS from the launcher).
-    Processes of other users cannot be inspected and do not use our copy.
+    Covers a working directory or executable inside it, a mapped file inside
+    it, a command-line argument naming it (an interpreter running its proton
+    script) and an environment variable naming it (Steam and its children
+    inherit STEAM_EXTRA_COMPAT_TOOLS_PATHS). Each entry is read on its own,
+    so one unreadable entry does not skip the others.
     """
     name = os.fsencode(path)
     prefix = name + b'/'
 
-    def inside(value):
-        # Exact paths, NAME=value entries and colon-separated path lists.
-        return any(token == name or token.startswith(prefix) for token in re.split(rb'[:=]', value))
+    def names(value):
+        return value == name or value.startswith(prefix)
 
     for process in Path('/proc').iterdir():
         if not process.name.isdigit() or int(process.name) == os.getpid():
             continue
-        # Each entry is checked on its own: one unreadable entry (a process
-        # exiting, or exe of a setuid program) must not skip the others.
         for link in ('cwd', 'exe'):
             try:
-                if inside(os.fsencode(os.readlink(process / link))):
+                if names(os.fsencode(os.readlink(process / link))):
                     return True
             except OSError:
                 pass
-        for item in ('cmdline', 'environ'):
-            try:
-                if any(inside(value) for value in (process / item).read_bytes().split(b'\0')):
+        try:
+            if any(names(argument) for argument in (process / 'cmdline').read_bytes().split(b'\0')):
+                return True
+        except OSError:
+            pass
+        try:
+            for entry in (process / 'environ').read_bytes().split(b'\0'):
+                value = entry.partition(b'=')[2]
+                if names(value) or any(names(item) for item in value.split(b':')):
                     return True
-            except OSError:
-                pass
+        except OSError:
+            pass
         try:
             if prefix in (process / 'maps').read_bytes():
                 return True
@@ -213,41 +209,75 @@ def in_use(path):
     return False
 
 
-def prune(root, target):
+@contextlib.contextmanager
+def exclusive_use(lease):
+    """Hold the use lease exclusively, or yield False if a launcher holds it.
+
+    proton-env takes the lease shared before it prepares a tool and keeps
+    it, through exec, for as long as the Steam or Play session runs. The
+    caller passes that descriptor in AURORA_PROTON_LEASE_FD; converting it
+    to exclusive succeeds only when no other session holds it.
+    """
+    try:
+        fcntl.flock(lease, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        fcntl.flock(lease, fcntl.LOCK_SH)
+        yield False
+        return
+    try:
+        yield True
+    finally:
+        fcntl.flock(lease, fcntl.LOCK_SH)
+
+
+def prune(root, target, lease=None):
     """Remove managed copies of package revisions that are no longer installed.
 
-    Each copy is about 2 GiB. A copy is removed only when its marker names a
-    packaged revision that no longer exists, it has been obsolete for
-    PRUNE_GRACE_SECONDS, and no process uses it. Its personal
-    user_settings.py moves to the current copy unless that has one.
+    Each copy is about 2 GiB. Pruning runs only under the caller's use lease
+    held exclusively, so no Steam or Play session started through the
+    launchers is running, and a copy is removed only when its marker names a
+    packaged revision that no longer exists and no process uses it. Its
+    personal user_settings.py moves to the current copy unless that has one.
     Unmanaged directories are never touched.
     """
-    (target / '.aurora-proton-obsolete').unlink(missing_ok=True)
-    for old in root.iterdir():
-        if old == target or old.name.startswith('.') or old.is_symlink() or not old.is_dir():
-            continue
-        marker = old / '.aurora-proton-source'
-        if marker.is_symlink() or not marker.is_file():
-            continue
-        packaged = Path(marker.read_text().strip())
-        obsolete = old / '.aurora-proton-obsolete'
-        if obsolete.is_symlink() or not packaged.is_absolute():
-            continue
-        if packaged.exists():
-            # The revision is installed again (a rollback): a later removal
-            # starts a fresh grace period.
-            obsolete.unlink(missing_ok=True)
-            continue
-        if not obsolete.exists():
-            obsolete.touch()
-            continue
-        if time.time() - obsolete.stat().st_mtime < PRUNE_GRACE_SECONDS or in_use(old):
-            continue
-        settings = old / 'user_settings.py'
-        if (settings.is_file() and not settings.is_symlink()
-                and not (target / 'user_settings.py').exists()):
-            shutil.copy2(settings, target / 'user_settings.py')
-        shutil.rmtree(old)
+    if lease is None:
+        return
+    try:
+        expected = (root / '.use.lease').lstat()
+    except OSError:
+        return
+    actual = os.fstat(lease)
+    if (actual.st_dev, actual.st_ino) != (expected.st_dev, expected.st_ino):
+        return
+    with exclusive_use(lease) as alone:
+        if not alone:
+            return
+        for old in root.iterdir():
+            if old == target or old.name.startswith('.') or old.is_symlink() or not old.is_dir():
+                continue
+            marker = old / '.aurora-proton-source'
+            if marker.is_symlink() or not marker.is_file():
+                continue
+            packaged = Path(marker.read_text().strip())
+            if not packaged.is_absolute() or packaged.exists() or in_use(old):
+                continue
+            settings = old / 'user_settings.py'
+            if (settings.is_file() and not settings.is_symlink()
+                    and not (target / 'user_settings.py').exists()):
+                shutil.copy2(settings, target / 'user_settings.py')
+            shutil.rmtree(old)
+
+
+def lease_descriptor():
+    value = os.environ.get('AURORA_PROTON_LEASE_FD', '')
+    if not value.isdigit():
+        return None
+    descriptor = int(value)
+    try:
+        metadata = os.fstat(descriptor)
+    except OSError:
+        return None
+    return descriptor if stat.S_ISREG(metadata.st_mode) and metadata.st_uid == os.getuid() else None
 
 
 def main():
@@ -258,7 +288,7 @@ def main():
     try:
         target = prepare(arguments.source, os.environ.get('XDG_DATA_HOME') or home / '.local/share',
                          os.environ.get('XDG_CACHE_HOME') or home / '.cache',
-                         os.environ.get('AURORA_PROTON_ARCHIVE'))
+                         os.environ.get('AURORA_PROTON_ARCHIVE'), lease_descriptor())
     except (OSError, ValueError, tarfile.TarError, subprocess.CalledProcessError) as error:
         parser.exit(1, f'aurora-proton: {error}\n')
     print(target)

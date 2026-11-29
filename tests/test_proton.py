@@ -113,45 +113,53 @@ class ProtonPreparation(unittest.TestCase):
         shutil.rmtree(self.source)  # the RPM upgrade removed the old revision
         return old
 
-    def age_obsolete_mark(self, old):
-        stamp = time.time() - bootstrap.PRUNE_GRACE_SECONDS - 60
-        os.utime(old / '.aurora-proton-obsolete', (stamp, stamp))
+    def launch(self):
+        result = self.run_environment()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn('failed', result.stderr)
+        return Path(result.stdout)
 
-    def test_copy_of_removed_revision_is_pruned_after_grace_and_settings_move_forward(self):
+    def test_launcher_prunes_copy_of_removed_revision_and_moves_settings(self):
         old = self.upgrade_and_remove_old_revision()
         (old / 'user_settings.py').write_text('personal settings')
         unmanaged = self.home / 'data/aurora-proton/my-own-tool'
         unmanaged.mkdir()
-        # The launch that first sees the copy obsolete keeps it: a launcher
-        # that resolved it just before the upgrade may not have started Steam.
-        result = self.run_prepare()
-        self.assertEqual(result.returncode, 0, result.stderr)
-        new = Path(result.stdout.strip())
-        self.assertTrue(old.is_dir())
-        self.assertEqual(self.run_prepare().returncode, 0)
-        self.assertTrue(old.is_dir())
-        self.age_obsolete_mark(old)
-        self.assertEqual(self.run_prepare().returncode, 0)
+        new = self.launch()
         self.assertFalse(old.exists())
         self.assertEqual((new / 'user_settings.py').read_text(), 'personal settings')
         self.assertTrue(unmanaged.is_dir())
 
-    def assert_kept_while(self, old, command, **options):
+    def test_direct_preparation_without_a_lease_never_prunes(self):
+        old = self.upgrade_and_remove_old_revision()
         self.assertEqual(self.run_prepare().returncode, 0)
-        self.age_obsolete_mark(old)
+        self.assertTrue(old.is_dir())
+
+    def assert_kept_while(self, old, command, **options):
         busy = subprocess.Popen(command, stdout=subprocess.DEVNULL, **options)
         self.addCleanup(busy.kill)
         time.sleep(0.3)
-        result = self.run_prepare()
-        self.assertEqual(result.returncode, 0, result.stderr)
+        self.launch()
         self.assertTrue(old.is_dir())
         busy.kill()
         busy.wait()
-        self.assertEqual(self.run_prepare().returncode, 0)
+        self.launch()
         self.assertFalse(old.exists())
+
+    def test_copy_is_kept_while_another_session_holds_the_use_lease(self):
+        # A Steam session started by the launcher holds the shared lease from
+        # before preparation until it exits, even when it never touches the copy.
+        old = self.upgrade_and_remove_old_revision()
+        lease = self.home / 'data/aurora-proton/.use.lease'
+        self.assert_kept_while(old, ['flock', '-s', '-o', str(lease), 'sleep', '30'], cwd=self.root)
 
     def test_copy_is_kept_while_a_process_works_inside_it(self):
         old = self.upgrade_and_remove_old_revision()
+        self.assert_kept_while(old, ['sleep', '30'], cwd=old)
+
+    def test_paths_with_colon_and_equals_are_compared_literally(self):
+        self.env['XDG_DATA_HOME'] = str(self.home / 'da:ta=x')
+        old = self.upgrade_and_remove_old_revision()
+        self.assertIn(':', str(old))
         self.assert_kept_while(old, ['sleep', '30'], cwd=old)
 
     def test_copy_is_kept_while_an_interpreter_runs_its_script(self):
@@ -163,38 +171,6 @@ class ProtonPreparation(unittest.TestCase):
         old = self.upgrade_and_remove_old_revision()
         env = {**os.environ, 'STEAM_EXTRA_COMPAT_TOOLS_PATHS': f'/elsewhere:{old}'}
         self.assert_kept_while(old, ['sleep', '30'], cwd=self.root, env=env)
-
-    def test_rollback_and_reupgrade_start_a_fresh_grace_period(self):
-        old = self.upgrade_and_remove_old_revision()
-        self.assertEqual(self.run_prepare().returncode, 0)
-        self.age_obsolete_mark(old)
-        # Roll back: the old revision is installed and current again.
-        restored = self.revision(self.source.name)
-        newer = self.current.resolve()
-        self.current.unlink()
-        self.current.symlink_to(restored)
-        result = self.run_prepare()
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(Path(result.stdout.strip()), old)
-        self.assertFalse((old / '.aurora-proton-obsolete').exists())
-        # Upgrade again: the old copy needs a new full grace period.
-        self.current.unlink()
-        self.current.symlink_to(newer)
-        shutil.rmtree(restored)
-        self.assertEqual(self.run_prepare().returncode, 0)
-        self.assertEqual(self.run_prepare().returncode, 0)
-        self.assertTrue(old.is_dir())
-        self.age_obsolete_mark(old)
-        self.assertEqual(self.run_prepare().returncode, 0)
-        self.assertFalse(old.exists())
-
-    def test_installed_revision_clears_its_obsolete_mark_when_not_current(self):
-        old = self.upgrade_and_remove_old_revision()
-        self.assertEqual(self.run_prepare().returncode, 0)
-        self.assertTrue((old / '.aurora-proton-obsolete').exists())
-        self.revision(self.source.name)  # installed again, side by side
-        self.assertEqual(self.run_prepare().returncode, 0)
-        self.assertFalse((old / '.aurora-proton-obsolete').exists())
 
     def test_unreadable_proc_entry_does_not_skip_the_others(self):
         old = self.root / 'old copy'
