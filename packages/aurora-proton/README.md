@@ -41,7 +41,7 @@ exclusively. A copy is also kept while any process of the user has its
 working directory, executable or a mapped file in it, names it in its command
 line (an interpreter running its `proton` script) or in its environment
 (`STEAM_EXTRA_COMPAT_TOOLS_PATHS`). Paths are compared literally. Running
-`prepare-proton.py` directly never prunes. A pruned copy's `user_settings.py`
+`prepare-proton.py` directly never prunes. If the lease cannot be taken, the launchers start without the tool. A pruned copy's `user_settings.py`
 moves to the current copy if that has none. Unmanaged directories are never replaced or
 removed. A nonempty `STEAM_EXTRA_COMPAT_TOOLS_PATHS` takes precedence;
 `AURORA_STEAM_PROTON=0` disables default preparation. For offline

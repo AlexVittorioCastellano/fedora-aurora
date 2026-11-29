@@ -129,6 +129,26 @@ class ProtonPreparation(unittest.TestCase):
         self.assertEqual((new / 'user_settings.py').read_text(), 'personal settings')
         self.assertTrue(unmanaged.is_dir())
 
+    def test_launcher_without_a_use_lease_exports_no_tool(self):
+        lease = self.home / 'data/aurora-proton/.use.lease'
+        lease.mkdir(parents=True)  # cannot be opened as the lease file
+        result = self.run_environment()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, 'absent')
+        self.assertIn('Continuing without Aurora Proton.', result.stderr)
+        self.assertEqual(sorted(p.name for p in lease.parent.iterdir()), ['.use.lease'])
+
+    def test_launcher_without_flock_exports_no_tool(self):
+        bin = self.root / 'no-flock-bin'
+        bin.mkdir()
+        for tool in ('bash', 'readlink', 'mkdir', 'python3', 'mv', 'cat'):
+            (bin / tool).symlink_to(shutil.which(tool))
+        result = self.run_environment(PATH=str(bin))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, 'absent')
+        self.assertIn('Continuing without Aurora Proton.', result.stderr)
+        self.assertFalse((self.home / 'data/aurora-proton' / self.source.name).exists())
+
     def test_direct_preparation_without_a_lease_never_prunes(self):
         old = self.upgrade_and_remove_old_revision()
         self.assertEqual(self.run_prepare().returncode, 0)
