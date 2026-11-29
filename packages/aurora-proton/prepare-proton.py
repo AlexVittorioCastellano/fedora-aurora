@@ -14,6 +14,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import time
 import urllib.request
 
 
@@ -165,19 +166,38 @@ def prepare(source, data, cache, offline=None):
         return target
 
 
+# A copy of a removed revision is kept this long after it was first seen
+# obsolete, so a launcher that resolved it just before the upgrade has
+# started Steam (and so shows up in the process scan) before it is removed.
+PRUNE_GRACE_SECONDS = 24 * 60 * 60
+
+
 def in_use(path):
-    """True if a running process maps, executes or works inside path."""
-    prefix = str(path) + '/'
+    """True if a running process uses path.
+
+    Covers a mapped file, executable or working directory inside it, a
+    command-line argument inside it (an interpreter running its proton
+    script) and an environment value naming it (Steam and every child it
+    starts inherit STEAM_EXTRA_COMPAT_TOOLS_PATHS from the launcher).
+    Processes of other users cannot be inspected and do not use our copy.
+    """
+    name = os.fsencode(path)
+    prefix = name + b'/'
     for process in Path('/proc').iterdir():
-        if not process.name.isdigit():
+        if not process.name.isdigit() or int(process.name) == os.getpid():
             continue
         try:
             for link in ('cwd', 'exe'):
-                if (os.readlink(process / link) + '/').startswith(prefix):
+                if (os.fsencode(os.readlink(process / link)) + b'/').startswith(prefix):
                     return True
-            with (process / 'maps').open() as maps:
-                if any(prefix in line for line in maps):
-                    return True
+            for item in ('cmdline', 'environ'):
+                for value in (process / item).read_bytes().split(b'\0'):
+                    # NAME=value entries and colon-separated path lists.
+                    if any(token == name or token.startswith(prefix)
+                           for token in re.split(rb'[:=]', value)):
+                        return True
+            if prefix in (process / 'maps').read_bytes():
+                return True
         except OSError:
             continue
     return False
@@ -186,9 +206,10 @@ def in_use(path):
 def prune(root, target):
     """Remove managed copies of package revisions that are no longer installed.
 
-    Each copy is about 2 GiB. A copy is pruned only when its marker names a
-    packaged revision that no longer exists and no process is using it. Its
-    personal user_settings.py moves to the current copy unless that has one.
+    Each copy is about 2 GiB. A copy is removed only when its marker names a
+    packaged revision that no longer exists, it has been obsolete for
+    PRUNE_GRACE_SECONDS, and no process uses it. Its personal
+    user_settings.py moves to the current copy unless that has one.
     Unmanaged directories are never touched.
     """
     for old in root.iterdir():
@@ -198,7 +219,15 @@ def prune(root, target):
         if marker.is_symlink() or not marker.is_file():
             continue
         packaged = Path(marker.read_text().strip())
-        if not packaged.is_absolute() or packaged.exists() or in_use(old):
+        if not packaged.is_absolute() or packaged.exists():
+            continue
+        obsolete = old / '.aurora-proton-obsolete'
+        if obsolete.is_symlink():
+            continue
+        if not obsolete.exists():
+            obsolete.touch()
+            continue
+        if time.time() - obsolete.stat().st_mtime < PRUNE_GRACE_SECONDS or in_use(old):
             continue
         settings = old / 'user_settings.py'
         if (settings.is_file() and not settings.is_symlink()

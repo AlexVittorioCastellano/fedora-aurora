@@ -33,9 +33,12 @@ notification. Preparation is serialized between Steam and Play; a failed
 download or extraction never publishes a partial tool, and the next launch
 retries. If preparation fails, Steam and Play start without the tool.
 
-Copies belonging to removed package revisions are deleted on the next launch
-unless a running process still uses them; their `user_settings.py` moves to
-the current copy if it has none. Unmanaged directories are never replaced or
+Copies belonging to removed package revisions are deleted by a launch at
+least a day after one first found them obsolete, and only when no process of
+the user maps, runs or works in them, has a command-line argument in them
+(an interpreter running their `proton` script) or names them in its
+environment (Steam and its children inherit `STEAM_EXTRA_COMPAT_TOOLS_PATHS`).
+Their `user_settings.py` moves to the current copy if it has none. Unmanaged directories are never replaced or
 removed. A nonempty `STEAM_EXTRA_COMPAT_TOOLS_PATHS` takes precedence;
 `AURORA_STEAM_PROTON=0` disables default preparation. For offline
 preparation set `AURORA_PROTON_ARCHIVE=/path/to/GE-Proton11-9-aarch64.tar.gz`;
