@@ -164,6 +164,53 @@ class ProtonPreparation(unittest.TestCase):
         env = {**os.environ, 'STEAM_EXTRA_COMPAT_TOOLS_PATHS': f'/elsewhere:{old}'}
         self.assert_kept_while(old, ['sleep', '30'], cwd=self.root, env=env)
 
+    def test_rollback_and_reupgrade_start_a_fresh_grace_period(self):
+        old = self.upgrade_and_remove_old_revision()
+        self.assertEqual(self.run_prepare().returncode, 0)
+        self.age_obsolete_mark(old)
+        # Roll back: the old revision is installed and current again.
+        restored = self.revision(self.source.name)
+        newer = self.current.resolve()
+        self.current.unlink()
+        self.current.symlink_to(restored)
+        result = self.run_prepare()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(Path(result.stdout.strip()), old)
+        self.assertFalse((old / '.aurora-proton-obsolete').exists())
+        # Upgrade again: the old copy needs a new full grace period.
+        self.current.unlink()
+        self.current.symlink_to(newer)
+        shutil.rmtree(restored)
+        self.assertEqual(self.run_prepare().returncode, 0)
+        self.assertEqual(self.run_prepare().returncode, 0)
+        self.assertTrue(old.is_dir())
+        self.age_obsolete_mark(old)
+        self.assertEqual(self.run_prepare().returncode, 0)
+        self.assertFalse(old.exists())
+
+    def test_installed_revision_clears_its_obsolete_mark_when_not_current(self):
+        old = self.upgrade_and_remove_old_revision()
+        self.assertEqual(self.run_prepare().returncode, 0)
+        self.assertTrue((old / '.aurora-proton-obsolete').exists())
+        self.revision(self.source.name)  # installed again, side by side
+        self.assertEqual(self.run_prepare().returncode, 0)
+        self.assertFalse((old / '.aurora-proton-obsolete').exists())
+
+    def test_unreadable_proc_entry_does_not_skip_the_others(self):
+        old = self.root / 'old copy'
+        old.mkdir()
+        env = {**os.environ, 'STEAM_EXTRA_COMPAT_TOOLS_PATHS': str(old)}
+        busy = subprocess.Popen(['sleep', '30'], cwd=self.root, env=env)
+        self.addCleanup(busy.kill)
+        time.sleep(0.2)
+        real = os.readlink
+        def readlink(path, *args, **kwargs):
+            if str(path).endswith(('/exe', '/cwd')):
+                raise PermissionError(path)
+            return real(path, *args, **kwargs)
+        with mock.patch.object(bootstrap.os, 'readlink', side_effect=readlink):
+            self.assertTrue(bootstrap.in_use(old))
+
     def test_unmanaged_existing_target_is_not_overwritten(self):
         target = self.home / 'data/aurora-proton' / self.source.name
         target.mkdir(parents=True)

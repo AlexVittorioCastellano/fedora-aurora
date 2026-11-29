@@ -183,23 +183,33 @@ def in_use(path):
     """
     name = os.fsencode(path)
     prefix = name + b'/'
+
+    def inside(value):
+        # Exact paths, NAME=value entries and colon-separated path lists.
+        return any(token == name or token.startswith(prefix) for token in re.split(rb'[:=]', value))
+
     for process in Path('/proc').iterdir():
         if not process.name.isdigit() or int(process.name) == os.getpid():
             continue
-        try:
-            for link in ('cwd', 'exe'):
-                if (os.fsencode(os.readlink(process / link)) + b'/').startswith(prefix):
+        # Each entry is checked on its own: one unreadable entry (a process
+        # exiting, or exe of a setuid program) must not skip the others.
+        for link in ('cwd', 'exe'):
+            try:
+                if inside(os.fsencode(os.readlink(process / link))):
                     return True
-            for item in ('cmdline', 'environ'):
-                for value in (process / item).read_bytes().split(b'\0'):
-                    # NAME=value entries and colon-separated path lists.
-                    if any(token == name or token.startswith(prefix)
-                           for token in re.split(rb'[:=]', value)):
-                        return True
+            except OSError:
+                pass
+        for item in ('cmdline', 'environ'):
+            try:
+                if any(inside(value) for value in (process / item).read_bytes().split(b'\0')):
+                    return True
+            except OSError:
+                pass
+        try:
             if prefix in (process / 'maps').read_bytes():
                 return True
         except OSError:
-            continue
+            pass
     return False
 
 
@@ -212,6 +222,7 @@ def prune(root, target):
     user_settings.py moves to the current copy unless that has one.
     Unmanaged directories are never touched.
     """
+    (target / '.aurora-proton-obsolete').unlink(missing_ok=True)
     for old in root.iterdir():
         if old == target or old.name.startswith('.') or old.is_symlink() or not old.is_dir():
             continue
@@ -219,10 +230,13 @@ def prune(root, target):
         if marker.is_symlink() or not marker.is_file():
             continue
         packaged = Path(marker.read_text().strip())
-        if not packaged.is_absolute() or packaged.exists():
-            continue
         obsolete = old / '.aurora-proton-obsolete'
-        if obsolete.is_symlink():
+        if obsolete.is_symlink() or not packaged.is_absolute():
+            continue
+        if packaged.exists():
+            # The revision is installed again (a rollback): a later removal
+            # starts a fresh grace period.
+            obsolete.unlink(missing_ok=True)
             continue
         if not obsolete.exists():
             obsolete.touch()
