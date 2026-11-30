@@ -1,7 +1,7 @@
-%global commit 96f5aa45e6209cf94632d885a5b7c4c1bcc68209
+%global commit 068b56677595bd5db90769c633f3cb21d91da27d
 Name: aurora-sep-luks
 Version: 0.3.0
-Release: 1%{?dist}
+Release: 2%{?dist}
 Summary: Unlock LUKS2 volumes with the Apple Secure Enclave
 License: MIT
 URL: https://github.com/aurora-silicon/aurora-sep-userspace
@@ -70,6 +70,9 @@ make -C luks test/test-seal CFLAGS="%{optflags}"
 %{_unitdir}/multi-user.target.wants/aurora-sep-initrd-check.service
 
 %changelog
+* Tue Dec 01 2026 Ryan Murray <ryan@aurorasilicon.org> - 0.3.0-2
+- Align aurora-sep-userspace source pin to 068b5667.
+
 * Wed Nov 11 2026 Ryan Murray <ryan@aurorasilicon.org> - 0.3.0-1
 - aurora-sep-fde: password-sealed volumes with several users (FileVault
   model): volume owners add, remove and reset users; a password change

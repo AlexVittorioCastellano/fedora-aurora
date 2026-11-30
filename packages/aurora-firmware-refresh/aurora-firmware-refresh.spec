@@ -1,8 +1,8 @@
-%global commit 7c4e4d2875019266bd206706d236f847b0989158
+%global commit 8b33067731a5c16bd3958791e637f95e1edee522
 %global refreshdir %{_prefix}/lib/aurora-firmware-refresh
 
 Name: aurora-firmware-refresh
-Version: 20261130
+Version: 20261201
 Release: 1%{?dist}
 Summary: Refresh the firmware supplied by the Aurora installer
 License: MIT
@@ -54,6 +54,9 @@ PYTHONPATH=%{buildroot}%{refreshdir} %{python3} -B %{SOURCE2}
 %{refreshdir}/
 
 %changelog
+* Tue Dec 01 2026 Ryan Murray <ryan@aurorasilicon.org> - 20261201-1
+- Track aurora-installer main at 8b330677.
+
 * Mon Nov 30 2026 Ryan Murray <ryan@aurorasilicon.org> - 20261130-1
 - Move to aurora-installer 7c4e4d287501 (aurora-installer#248: secure boot
   vendorfw pin rebinding and interrupted-rebind recovery).
