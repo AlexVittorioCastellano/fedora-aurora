@@ -61,6 +61,7 @@ PACKAGES = {
         "gamemode", "aurora-gamemode",
     ]),
 }
+INSTALLED = {name for _, names in PACKAGES.values() for name in names}
 # The Fedora hardware-support collection includes the stock firmware bundle.
 # The installer provisions firmware for the target Mac separately.
 STOCK_FIRMWARE = [
@@ -222,7 +223,10 @@ def prepare(source, destination, profile, repository_url, key, fingerprint, lock
                 if node.tag == "ignore":
                     name = node.get("name", "")
                     # Apply the full Aurora list once to the Common profile.
-                    if name in {"generic-release*", "generic-logos*", *STOCK_FIRMWARE}:
+                    # Upstream also ignores packages Aurora installs (the PCIe
+                    # eGPU firmware); dnf5 refuses a request that matches only
+                    # excluded packages, so those ignores go.
+                    if name in {"generic-release*", "generic-logos*", *STOCK_FIRMWARE, *INSTALLED}:
                         parent.remove(node)
         write_xml(tree, path)
 

@@ -145,6 +145,9 @@ class ConfigureTests(unittest.TestCase):
                 self.assertTrue(set(configure.STOCK_FIRMWARE) <= exclusions)
                 self.assertFalse({"aurora-firmware", "aurora-wifi-firmware", "avd-fw"} & exclusions)
                 self.assertIn("dracut-config-rescue", exclusions)
+                # dnf5 fails on a requested package that matches only excluded ones.
+                self.assertFalse(names & exclusions, names & exclusions)
+                self.assertTrue({"amd-gpu-firmware", "intel-gpu-firmware", "nvidia-gpu-firmware"} <= names)
                 self.assertFalse((out / "repositories/asahi.xml").exists())
                 self.assertEqual((out / "root/etc/yum.repos.d/aurora.repo").read_text(), re.sub(
                     r"(?m)^baseurl=.*$", "baseurl=https://packages.example.org/fedora/$releasever/aarch64",
