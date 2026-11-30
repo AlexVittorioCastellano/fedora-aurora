@@ -1,7 +1,7 @@
-%global commit c0c56af99d1440d5350a66668cf1597cbfce7235
+%global commit 3b5f10d809ec65a247bc7de1babcc803ed23cc22
 Name: aurora-xart
 Version: 0.2.0
-Release: 1%{?dist}
+Release: 2%{?dist}
 Summary: Inspect and manage the Linux side of the Secure Enclave and xART state
 License: MIT
 URL: https://github.com/aurora-silicon/aurora-xart
@@ -39,6 +39,9 @@ make install DESTDIR=%{buildroot} PREFIX=%{_prefix}
 %{_mandir}/man8/aurora-xart.8*
 
 %changelog
+* Tue Dec 01 2026 Ryan Murray <ryan@aurorasilicon.org> - 0.2.0-2
+- Track aurora-xart main at 3b5f10d8.
+
 * Fri Nov 20 2026 Diljit Singh <hey@djdev.me> - 0.2.0-1
 - Update to aurora-xart 0.2.0 (c0c56af99d14, aurora-xart#2): SEP writes are
   always on. A stale xart_writes or provision_keybag setting in modprobe.d or
