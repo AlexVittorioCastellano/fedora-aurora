@@ -1,4 +1,4 @@
-%global commit 4a42f31050028aa7b9e5dc007e7ea231acc66356
+%global commit 844781f1b56b588d20a67a4f3616ca034ab7e411
 %global krel %{version}-%{release}.aarch64
 %global debug_package %{nil}
 # modules_install signs every module (CONFIG_MODULE_SIG_ALL) after
@@ -14,7 +14,7 @@
 %global ctxr_execmem 1
 Name: kernel-aurora
 Version: 7.3.0
-Release: 46%{?dist}.aurora
+Release: 47%{?dist}.aurora
 Summary: Aurora kernel for Apple Silicon Macs
 License: GPL-2.0-only
 URL: https://github.com/aurora-silicon/linux
@@ -185,6 +185,12 @@ fi
 %{_docdir}/aurora-userpages/
 
 %changelog
+* Sat Nov 28 2026 Ryan Murray <ryan@aurorasilicon.org> - 7.3.0-47
+- Enable CONFIG_DRM_AMDGPU_SI, CONFIG_DRM_AMDGPU_CIK, and CONFIG_DRM_AMD_DC_SI
+  in kernel-aurora/config so GCN 1.0/1.1/1.2 eGPUs can bind amdgpu, matching
+  aurora_defconfig.
+- Pin published Linux 844781f1 with the Radeon and AMDGPU fixes in #3464 and #3466.
+
 * Sat Nov 28 2026 Ryan Murray <ryan@aurorasilicon.org> - 7.3.0-46
 - Pin aurora-silicon/linux main at 4a42f310. Adds the K114s dark-panel fix
   (linux#3427: keep iBoot's refresh rate) and linux#3416, #3436, #3358 and
