@@ -278,7 +278,12 @@ class ConfigureTests(unittest.TestCase):
         self.prepare(out)
         repositories = {node.get("alias"): node for path in (out / "repositories").glob("*.xml")
                         for node in ET.parse(path).getroot().iter("repository")}
-        self.assertEqual(set(repositories), {"fedora", "updates", "aurora"})
+        self.assertEqual(set(repositories), {"fedora", "updates", configure.BUILD_REPOSITORY_ALIAS})
+        # No dnf5 override from aurora-repos may apply to a build repository:
+        # KIWI writes no gpgkey= line, so repo_gpgcheck=1 empties it.
+        overridden = set(re.findall(r"(?m)^\[([^\]]+)\]", configure.OVERRIDE_FILE.read_text()))
+        self.assertTrue(overridden)
+        self.assertFalse(overridden & set(repositories), overridden & set(repositories))
         for alias, node in repositories.items():
             with self.subTest(alias=alias):
                 self.assertEqual(node.get("package_gpgcheck"), "true")
