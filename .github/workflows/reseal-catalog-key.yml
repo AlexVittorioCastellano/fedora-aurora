@@ -1,0 +1,52 @@
+# One-time operation (ORCH5, 2026-11-30): copy INSTALLER_CATALOG_SIGNING_KEY to
+# aurora-silicon/debian-aurora and to an offline escrow WITHOUT exposing it.
+# The secret is only ever written as libsodium sealed boxes (X25519), one to
+# debian-aurora's environment secret public key and one to an escrow public key.
+# Sealed boxes can only be opened by the holder of the matching private key, so
+# the uploaded artifact is safe. Nothing prints the value. Delete this workflow
+# after use.
+name: reseal-catalog-key
+on:
+  workflow_dispatch:
+    inputs:
+      target_pubkey:
+        description: debian-aurora catalog-signing environment public key (base64)
+        required: true
+      escrow_pubkey:
+        description: escrow X25519 public key (base64)
+        required: true
+permissions:
+  contents: read
+jobs:
+  reseal:
+    runs-on: ubuntu-24.04
+    environment: catalog-signing
+    steps:
+      - name: Seal the catalog key (value never printed)
+        env:
+          K: ${{ secrets.INSTALLER_CATALOG_SIGNING_KEY }}
+          TARGET: ${{ inputs.target_pubkey }}
+          ESCROW: ${{ inputs.escrow_pubkey }}
+        run: |
+          set -eu
+          python3 -m pip install --quiet pynacl==1.5.0
+          mkdir -p out
+          python3 - <<'PY'
+          import base64, hashlib, os
+          from nacl.public import PublicKey, SealedBox
+          k = os.environ["K"].encode()
+          if not k:
+              raise SystemExit("secret is empty")
+          for name, env in (("debian", "TARGET"), ("escrow", "ESCROW")):
+              box = SealedBox(PublicKey(base64.b64decode(os.environ[env])))
+              with open(f"out/{name}.sealed.b64", "w") as f:
+                  f.write(base64.b64encode(box.encrypt(k)).decode())
+          with open("out/secret.sha256", "w") as f:
+              f.write(hashlib.sha256(k).hexdigest())
+          print("sealed", len(k), "bytes to debian + escrow")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sealed-catalog-key
+          path: out/
+          retention-days: 1
