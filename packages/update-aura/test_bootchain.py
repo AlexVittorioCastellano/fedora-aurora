@@ -1511,8 +1511,8 @@ class Stage1PathTests(unittest.TestCase):
 
     def test_same_release_older_commit_count_is_a_downgrade(self):
         for running, packaged in (('1.0.0b17-515-gc0af820e', '1.0.0b17-10-g5a244b5b'),
-                                  ('1.0.0b17-515-gc0af820e', '1.0.0b17-g5a244b5b'),
-                                  ('1.0.0b17-515-gc0af820e', '1.0.0b17')):
+                                  ('1.0.0b17-515-gc0af820e', '1.0.0b17'),
+                                  ('1.0.0b18-10-g5a244b5b', '1.0.0b17-gdeadbeef')):
             with self.subTest(running=running, packaged=packaged):
                 self.setUp()
                 self.setup()
@@ -1526,6 +1526,15 @@ class Stage1PathTests(unittest.TestCase):
         self.loaded(self.target.read_bytes())
         self.running('1.0.0b17-10-g5a244b5b')
         self.PACKAGED = b'AURA##aura_ver##1.0.0b17-515-gc0af820e\0'
+        self.put('/usr/lib64/m1n1/m1n1.bin', self.PACKAGED)
+        self.hook()
+        self.assert_armed()
+
+    def test_same_release_uncounted_archive_build_is_not_refused_as_older(self):
+        self.setup()
+        self.loaded(self.target.read_bytes())
+        self.running('1.0.0b18-10-g5a244b5b')
+        self.PACKAGED = b'AURA##aura_ver##1.0.0b18-gdeadbeef\0'
         self.put('/usr/lib64/m1n1/m1n1.bin', self.PACKAGED)
         self.hook()
         self.assert_armed()
