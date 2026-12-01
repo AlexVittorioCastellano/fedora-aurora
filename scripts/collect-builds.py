@@ -35,7 +35,7 @@ def attests(commit):
 def gcp_build_invocations(metadata, repository, package, fedora):
     if (repository != 'aurora-silicon/fedora-aurora' or metadata.get('head_branch') != 'main'
             or metadata.get('event') not in ('push', 'workflow_dispatch')
-            or package not in ('mesa-aurora', 'kernel-aurora')):
+            or package not in ('mesa-aurora', 'kernel-aurora', 'aura')):
         return set()
     run = metadata['id']
     pages = lib.gh_api(f'repos/{repository}/actions/runs/{run}/jobs?filter=all&per_page=100', paginate=True)
