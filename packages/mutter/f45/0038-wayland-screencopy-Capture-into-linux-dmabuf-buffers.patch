@@ -15,7 +15,6 @@ remapped to the output's buffer orientation on the CPU.
 Add meta_wayland_dma_buf_buffer_from_resource(), size and format
 getters, and meta_wayland_dma_buf_buffer_ensure_framebuffer() for this.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  src/wayland/meta-wayland-dma-buf.c    |  99 ++++++++++++++++++++++
  src/wayland/meta-wayland-dma-buf.h    |  14 ++++

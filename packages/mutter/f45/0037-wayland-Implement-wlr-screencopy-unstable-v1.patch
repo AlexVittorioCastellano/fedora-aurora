@@ -26,7 +26,6 @@ clients and all pending and new captures fail. Clients in a Flatpak
 sandbox are never offered the global; they keep using the screen cast
 portal. Each manager object logs once which process is capturing.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  data/org.gnome.mutter.wayland.gschema.xml.in |   20 +
  src/meson.build                              |    2 +

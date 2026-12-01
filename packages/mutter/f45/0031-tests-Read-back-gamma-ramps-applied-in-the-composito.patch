@@ -21,7 +21,6 @@ same ramps a gamma LUT would, with and without night light, and they
 read back exactly (calibrated-shader); night light is supported on a
 CRTC with neither property.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  src/backends/meta-color-profile.h             |   1 +
  src/tests/color-management-tests.c            | 146 +++++++-

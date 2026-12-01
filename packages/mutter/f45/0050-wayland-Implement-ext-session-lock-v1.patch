@@ -32,7 +32,6 @@ with ext_session_lock_manager_v1:
   unlock it. A second lock while one is held gets finished.
 - Flatpak-sandboxed clients are not offered the global.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  src/core/events.c                       |   20 +
  src/core/keybindings-private.h          |    3 +

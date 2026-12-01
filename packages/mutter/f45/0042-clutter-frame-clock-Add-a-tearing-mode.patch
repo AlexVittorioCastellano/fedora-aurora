@@ -14,7 +14,6 @@ possible.
 The rescheduling that clutter_frame_clock_set_mode() does when the
 timing changes is shared with the new function.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  clutter/clutter/clutter-frame-clock.c | 77 ++++++++++++++++++++++++++-
  clutter/clutter/clutter-frame-clock.h |  7 +++

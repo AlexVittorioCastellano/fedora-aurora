@@ -23,7 +23,6 @@ Anything else falls back to a normal vertical blank synchronized flip.
 The feedback of an update says whether it was flipped asynchronously
 (meta_kms_feedback_is_async_flip()).
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  src/backends/native/meta-kms-device.c         |   9 ++
  src/backends/native/meta-kms-device.h         |   3 +
