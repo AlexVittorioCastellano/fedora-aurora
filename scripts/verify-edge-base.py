@@ -340,6 +340,9 @@ def verify_snapshot_producer(builds, used_receipts, current_commit, scratch, fed
         for name in list(unmatched):
             expected_arch, is_heavy, expected_inputs, source_pin = requirements[name]
             if run['head_sha'] != source_commit:
+                recipe = f'packages/{name}'
+                if not _git(root, 'ls-tree', '--name-only', run['head_sha'], '--', recipe).stdout.strip():
+                    continue
                 run_dir = _extract_package(root, run['head_sha'], name, scratch)
                 if (fedoralib.recipe_inputs(run_dir, name, fedora) != expected_inputs
                         or fedoralib.sources(run_dir, fedora).get(name) != source_pin):

@@ -625,6 +625,38 @@ class EdgeBaseProvenanceTests(unittest.TestCase):
                     fedora=44, tag=tag, repository='aurora-silicon/fedora-aurora', root=self.repo,
                 )
 
+    def test_mixed_producers_skip_a_run_without_the_recipe(self):
+        # A valid snapshot may restore a package removed in a newer producer.
+        # That producer must not prevent finding the older package's receipt.
+        self.git('rm', '-r', 'packages/firefox')
+        self.commit('remove firefox from newer producer')
+        self.current_commit = self.git('rev-parse', 'HEAD')
+        self.git('checkout', self.base_commit, '--', 'packages/firefox')
+        self.commit('restore firefox for the combined publication')
+        publication = self.git('rev-parse', 'HEAD')
+        _, _, _, direct, _, _, older = self.build_fixture(44)
+        receipts = [direct['receipts'][0], older['receipts'][0]]
+        builds = {**direct, 'publishing_commit': publication,
+                  'builds': direct['builds'] + older['builds'], 'receipts': receipts}
+
+        def verify(candidate):
+            with tempfile.TemporaryDirectory() as scratch:
+                base_verifier.verify_snapshot_producer(
+                    candidate, receipts, publication, Path(scratch), fedora=44,
+                    repository='aurora-silicon/fedora-aurora', root=self.repo, api=self.make_api(44))
+
+        with patch.object(base_verifier, 'receipt_producer', return_value=1) as producer:
+            verify(builds)
+            self.assertEqual({(call.args[0]['package'], call.args[2]['id']) for call in producer.call_args_list},
+                             {('kernel-aurora', 46481783702), ('firefox', 45517381743)})
+            with self.assertRaisesRegex(ValueError, 'lack verified hosted rpms.yml producer jobs: firefox'):
+                verify({**builds, 'builds': direct['builds']})
+        # A present recipe still cannot substitute for a verified artifact.
+        with patch.object(base_verifier, 'receipt_producer', side_effect=lambda receipt, *args:
+                          None if receipt['package'] == 'firefox' else 1):
+            with self.assertRaisesRegex(ValueError, 'lack verified hosted rpms.yml producer jobs: firefox'):
+                verify(builds)
+
     def test_unsigned_receipt_is_bound_to_archive_and_exact_attested_attempt(self):
         self.producer_patch.stop()
         real_run, real_output = subprocess.run, subprocess.check_output
