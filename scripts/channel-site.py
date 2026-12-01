@@ -70,6 +70,7 @@ def edge_gate(record, tag, sources, adopted=None, fedora=44):
     if fedora == 45:
         raise ValueError(f'{tag} is not the adopted Fedora 45 Edge snapshot')
     if (not adopted or adopted.get('packaged_sources') != record.get('pair')
+            or type(adopted.get('signing_run')) is not int or adopted.get('signing_run') <= 0
             or any(sources.get(key) != adopted.get(key) for key in ('signing_run', 'mesa_signing_run', 'edge_rpms'))):
         raise ValueError(f'{tag} is neither the adopted Edge train snapshot nor a refresh of its kernel and Mesa RPMs')
     return 'refresh'

@@ -41,7 +41,7 @@ jobs:
         if: inputs.channel == 'edge'
         env:
           GH_TOKEN: ${{ github.token }}
-          FEDORA_RELEASE: ${{ inputs.fedora-release || '44' }}
+          FEDORA_RELEASE: ${{ inputs.fedora-release || '45' }}
           EDGE_SNAPSHOT: ${{ inputs.edge-snapshot }}
         run: |
           set -euo pipefail

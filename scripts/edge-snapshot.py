@@ -3,7 +3,7 @@
 packages replaced by the signed Edge build of one aurora-edge pair.
 
 The Edge RPMs are the exact signed bytes from the overlay signer or from the
-authenticated Fedora 45 Testing snapshot that already packages the selected
+authenticated signed Testing snapshot that already packages the selected
 pair. Writes the complete RPM directory and `edge-sources.json`.
 """
 import argparse
@@ -87,7 +87,8 @@ def main():
     parser.add_argument('--base', type=Path, required=True, help='downloaded Testing snapshot RPMs')
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument('--edge', type=Path, help='the Edge signer RPMs')
-    mode.add_argument('--signed-base', action='store_true', help='the Fedora 45 signed base already carries the pair')
+    mode.add_argument('--signed-base', action='store_true',
+                      help='the authenticated signed Testing base already carries the pair')
     parser.add_argument('--sources', type=Path, required=True, help='sources.json the Edge RPMs were packaged from')
     parser.add_argument('--mesa-edge', type=Path, help='the Mesa replacement signer RPMs, when the pair has one')
     parser.add_argument('--mesa-sources', type=Path, help='sources.json the replacement Mesa was packaged from')

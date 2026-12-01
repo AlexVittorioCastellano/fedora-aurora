@@ -97,6 +97,23 @@ class ChannelSiteTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'no adopted Edge train'):
             site.edge_gate(record, adopted, sources, fedora=44)
 
+    def test_fedora_44_v2_signed_base_accepts_adopted_snapshot_and_refuses_unsigned_run_refresh(self):
+        pair = {'linux': dict(LINUX, branch='main'), 'mesa': dict(MESA, branch='aurora-wip')}
+        adopted = 'edge-20261201.1'
+        record = {'schema_version': 2, 'release': 'alpha.5', 'pair': pair,
+                  'distributions': {'fedora': {'repository': 'aurora-silicon/fedora-aurora',
+                                               'release': 44, 'snapshot': adopted}}}
+        sources = {'schema': 1, 'channel': 'edge', 'signing_run': None, 'mesa_signing_run': None,
+                   'edge_rpms': ['kernel-aurora-core-7.3.0-49.fc44.aurora.aarch64.rpm'],
+                   'packaged_sources': pair,
+                   'base_publication': {'packaging_commit': '5' * 40,
+                                        'manifest_sha256': '6' * 64, 'builds_sha256': '7' * 64}}
+        self.assertEqual(site.edge_gate(record, adopted, sources, fedora=44), 'train')
+        with self.assertRaisesRegex(ValueError, 'no adopted Edge train'):
+            site.edge_gate(record, adopted, sources, fedora=45)
+        with self.assertRaisesRegex(ValueError, 'adopted Edge train'):
+            site.edge_gate(record, 'edge-20261202.1', sources, sources, fedora=44)
+
     def sources(self, mesa=None, signing_run=44700000001, rpms=('kernel-aurora-core-7.3.0-43.rpm',)):
         return {'schema': 1, 'channel': 'edge', 'signing_run': signing_run, 'edge_rpms': list(rpms),
                 'packaged_sources': {'linux': LINUX, 'mesa': mesa or MESA}}
@@ -308,6 +325,156 @@ class EdgeSnapshotTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'lacks matching authenticated recipe inputs'):
             base_verifier.verify_index(manifest, builds, checksums, files.keys(), prior, lambda *_: False)
 
+    def test_fedora_44_signed_base_verifies_native_and_carried_rpms_and_rejects_mismatches(self):
+        recipes = ('kernel-aurora', 'mesa-aurora', 'mesa-aurora-fex-guest', 'aurora-flatpak-gl', 'firefox')
+        files = {f'{recipe}-1-1.fc44.aarch64.rpm': recipe for recipe in recipes}
+        digest = '9' * 64
+        checksums = dict.fromkeys(files, digest)
+        manifest = {'channel': 'testing', 'fedora': 44, 'architecture': 'aarch64', 'dry_run': False,
+                    'packages': [{'filename': filename, 'sha256': digest} for filename in files]}
+        tag = 'testing-20261130.2'
+        current, previous = 'a' * 40, 'b' * 40
+        firefox = 'firefox-1-1.fc44.aarch64.rpm'
+
+        def receipt(name, filename, fedora_field='omit'):
+            row = {'succeeded': True, 'package': name, 'artifacts': [{'filename': filename}]}
+            if fedora_field != 'omit':
+                row['fedora'] = fedora_field
+            return row
+
+        # Fedora 44 receipts may omit 'fedora', set None, or set 44.
+        builds = {'publishing_commit': current, 'base_release': tag,
+                  'receipts': [receipt('kernel-aurora', 'kernel-aurora-1-1.fc44.aarch64.rpm', 'omit'),
+                               receipt('mesa-aurora', 'mesa-aurora-1-1.fc44.aarch64.rpm', None),
+                               receipt('mesa-aurora-fex-guest', 'mesa-aurora-fex-guest-1-1.fc44.aarch64.rpm', 44),
+                               receipt('aurora-flatpak-gl', 'aurora-flatpak-gl-1-1.fc44.aarch64.rpm', 'omit')]}
+        old_builds = {'publishing_commit': previous, 'receipts': [receipt('firefox', firefox, 'omit')]}
+
+        def prior(ref):
+            self.assertEqual(ref, tag)
+            return {firefox: digest}, old_builds
+
+        def same_recipe(new, old, origin):
+            self.assertEqual((new, old, origin['package']), (current, previous, 'firefox'))
+            return True
+
+        base_verifier.verify_index(manifest, builds, checksums, files.keys(), prior, same_recipe, fedora=44)
+        # Wrong Fedora release manifest must be refused.
+        with self.assertRaisesRegex(ValueError, 'real Fedora 45 Testing base'):
+            base_verifier.verify_index(manifest, builds, checksums, files.keys(), prior, same_recipe, fedora=45)
+        # Cross-release predecessor tag must be refused.
+        cross_builds = dict(builds, base_release='testing-f45-20261130.2')
+        with self.assertRaisesRegex(ValueError, 'cannot supply Fedora 44'):
+            base_verifier.verify_index(manifest, cross_builds, checksums, files.keys(), prior, same_recipe, fedora=44)
+        # A Fedora 45 receipt cannot satisfy a Fedora 44 RPM.
+        wrong_receipt = dict(builds, receipts=[receipt(name, fn, 45 if name == 'kernel-aurora' else 44)
+                                               for fn, name in files.items()])
+        with self.assertRaisesRegex(ValueError, 'unambiguous native build receipt'):
+            base_verifier.verify_index(manifest, wrong_receipt, checksums, files.keys(), fedora=44)
+        # Duplicate native build receipts for one asset must be refused.
+        dup_builds = dict(builds, receipts=builds['receipts'] + [
+            receipt('kernel-aurora', 'kernel-aurora-1-1.fc44.aarch64.rpm', 44),
+            receipt('firefox', firefox, 44)])
+        with self.assertRaisesRegex(ValueError, 'unambiguous native build receipt'):
+            base_verifier.verify_index(manifest, dup_builds, checksums, files.keys(), fedora=44)
+        # Missing required family (e.g. aurora-flatpak-gl) must be refused.
+        no_flatpak_files = {k: v for k, v in files.items() if v != 'aurora-flatpak-gl'}
+        no_flatpak_manifest = dict(manifest, packages=[{'filename': fn, 'sha256': digest} for fn in no_flatpak_files])
+        no_flatpak_builds = {'publishing_commit': current,
+                             'receipts': [receipt(name, fn, 44) for fn, name in no_flatpak_files.items()]}
+        with self.assertRaisesRegex(ValueError, 'lacks the full kernel or Mesa family'):
+            base_verifier.verify_index(no_flatpak_manifest, no_flatpak_builds,
+                                       dict.fromkeys(no_flatpak_files, digest), no_flatpak_files.keys(), fedora=44)
+
+    def test_fedora_44_verify_records_immutable_publication_digests_and_rejects_tampering(self):
+        recipes = ('kernel-aurora', 'mesa-aurora', 'mesa-aurora-fex-guest', 'aurora-flatpak-gl')
+        with tempfile.TemporaryDirectory() as temp:
+            base = Path(temp) / 'base'
+            base.mkdir()
+            rpms = {}
+            for recipe in recipes:
+                name = f'{recipe}-1-1.fc44.aurora.aarch64.rpm'
+                data = f'rpm:{recipe}'.encode()
+                (base / name).write_bytes(data)
+                rpms[name] = hashlib.sha256(data).hexdigest()
+            manifest_data = json.dumps({
+                'channel': 'testing', 'fedora': 44, 'architecture': 'aarch64', 'dry_run': False,
+                'packages': [{'filename': name, 'sha256': h} for name, h in rpms.items()],
+            }).encode()
+            commit = 'c' * 40
+            builds_data = json.dumps({
+                'publishing_commit': commit,
+                'receipts': [{'succeeded': True, 'package': recipe,
+                              'artifacts': [{'filename': f'{recipe}-1-1.fc44.aurora.aarch64.rpm'}]}
+                             for recipe in recipes],
+            }).encode()
+            (base / 'manifest.json').write_bytes(manifest_data)
+            (base / 'builds.json').write_bytes(builds_data)
+            sums = dict(rpms)
+            sums['manifest.json'] = hashlib.sha256(manifest_data).hexdigest()
+            sums['builds.json'] = hashlib.sha256(builds_data).hexdigest()
+            (base / 'SHA256SUMS').write_text(''.join(f'{h}  {n}\n' for n, h in sorted(sums.items())))
+            record = base_verifier.verify(base, fedora=44)
+            self.assertEqual(record, {'packaging_commit': commit,
+                                      'manifest_sha256': sums['manifest.json'],
+                                      'builds_sha256': sums['builds.json']})
+            # Tampering builds.json against SHA256SUMS must fail.
+            (base / 'builds.json').write_bytes(builds_data + b' ')
+            with self.assertRaisesRegex(ValueError, 'builds.json is outside the authenticated asset list'):
+                base_verifier.verify(base, fedora=44)
+            # Symlink RPMs must be refused.
+            (base / 'builds.json').write_bytes(builds_data)
+            (base / 'evil-1-1.fc44.aarch64.rpm').symlink_to(base / 'manifest.json')
+            with self.assertRaisesRegex(ValueError, 'unsafe RPM path'):
+                base_verifier.verify(base, fedora=44)
+
+    def test_fedora_44_signed_base_snapshot_records_default_branches_and_linux_release_digest(self):
+        rows = [('kernel-aurora-core', b'kernel44'), ('mesa-aurora-vulkan-drivers', b'mesa44'),
+                ('aurora-flatpak-gl', b'flatpak44'), ('aura', b'aura44')]
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            base = root / 'base'
+            base.mkdir()
+            files = {}
+            for package, contents in rows:
+                ver = '7.3.0-49' if package.startswith('kernel') else '26.3.0-38' if 'mesa' in package or 'flatpak' in package else '1.0.0.b18-1'
+                name = f'{package}-{ver}.fc44.aurora.aarch64.rpm'
+                (base / name).write_bytes(contents)
+                files[name] = package + '.aarch64'
+            (base / 'kernel-aurora-7.3.0-49.fc44.src.rpm').write_bytes(b'srpm')
+            sources = {'kernel-aurora': {'commit': LINUX['revision']},
+                       'mesa-aurora': {'commit': MESA['revision']},
+                       'mesa-aurora-fex-guest': {'commit': MESA['revision']}}
+            (root / 'sources.json').write_text(json.dumps(sources))
+            linux_digest = 'd' * 64
+            (root / 'trees.json').write_text(json.dumps({'linux': LINUX['tree'], 'mesa': MESA['tree'],
+                                                         'linux_release_sha256': linux_digest}))
+            publication = {'packaging_commit': 'e' * 40, 'manifest_sha256': 'f' * 64, 'builds_sha256': '0' * 64}
+            (root / 'base.json').write_text(json.dumps(publication))
+            args = ['edge-snapshot', '--base', str(base), '--signed-base', '--sources', str(root / 'sources.json'),
+                    '--trees', str(root / 'trees.json'), '--output', str(root / 'out'),
+                    '--record', str(root / 'record.json'), '--base-record', str(root / 'base.json'),
+                    '--base-release', 'testing-20261201.1']
+            with patch.object(sys, 'argv', args), patch.object(snapshot, 'identity', lambda path: files[path.name]):
+                snapshot.main()
+            record = json.loads((root / 'record.json').read_text())
+            self.assertIsNone(record['signing_run'])
+            self.assertIsNone(record['mesa_signing_run'])
+            self.assertEqual(record['base_release'], 'testing-20261201.1')
+            self.assertEqual(record['base_publication'], publication)
+            self.assertEqual(record['kernel_release'], {'tag': 'aurora-edge', 'source_sha256': linux_digest})
+            self.assertEqual(record['packaged_sources'],
+                             {'linux': dict(LINUX, branch='main'), 'mesa': dict(MESA, branch='aurora-wip')})
+            self.assertEqual(len(record['edge_rpms']), 3)
+            # Refusing --signed-base combined with --signing-run.
+            bad_args = ['edge-snapshot', '--base', str(base), '--signed-base', '--signing-run', '12345',
+                        '--sources', str(root / 'sources.json'), '--trees', str(root / 'trees.json'),
+                        '--output', str(root / 'out2'), '--record', str(root / 'record2.json'),
+                        '--base-record', str(root / 'base.json'), '--base-release', 'testing-20261201.1']
+            with patch.object(sys, 'argv', bad_args), patch.object(snapshot, 'identity', lambda path: files[path.name]):
+                with self.assertRaises(SystemExit):
+                    snapshot.main()
+
 
 class ImageProofTests(unittest.TestCase):
     def setUp(self):
@@ -406,6 +573,17 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(collect.count('jq -r .id signed/build-run.json'), 1)
         self.assertEqual(collect.count('jq -r .id signed-mesa/build-run.json'), 1)
         self.assertEqual(collect.count('(.head_branch | startswith("edge-staging/"))'), 2)
+        # Both Fedora 44 and 45 can publish from an authenticated signed Testing base
+        # while verifying the exact published Linux attempt and Mesa aurora-wip ancestry.
+        self.assertIn('signed-base: ${{ steps.tag.outputs.signed-base }}', collect)
+        self.assertIn('verify-edge-base.py base --fedora-release "$FEDORA_RELEASE"', collect)
+        self.assertIn('aurora-silicon/linux/.github/actions/verify-edge-source@', collect)
+        self.assertIn('fedoralib.sources(sys.argv[1], int(sys.argv[2]))', collect)
+        release = text.split('\n  release:\n', 1)[1]
+        self.assertIn('SIGNED_BASE: ${{ needs.collect.outputs.signed-base }}', release)
+        self.assertIn('.packaged_sources.linux.branch == "main"', release)
+        self.assertIn('.packaged_sources.mesa.branch == "aurora-wip"', release)
+        self.assertIn('.base_publication.packaging_commit', release)
 
     def test_edge_deploys_read_the_adopted_train(self):
         text = (ROOT / '.github/workflows/deploy-snapshot.yml').read_text()
@@ -418,6 +596,8 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn('options: [testing, stable, edge]', text)
         self.assertIn('out/*-installer/edge-image-proof.json', text)
         self.assertIn('edge-snapshot', text)
+        self.assertIn('name: ${{ inputs.profile }}-candidate', text)
+        self.assertNotIn("inputs.fedora-release || '44'", text)
 
 
 if __name__ == '__main__':
