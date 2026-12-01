@@ -19,7 +19,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   plan:
-    runs-on: ubuntu-24.04
+    runs-on: ${{ (github.repository == 'aurora-silicon/fedora-aurora' && ((github.event_name == 'workflow_dispatch' || github.event_name == 'push') && github.ref == 'refs/heads/pins/mesa-0f7256ed-1121' || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'pins/mesa-0f7256ed-1121' && !endsWith(github.actor, '[bot]'))) && fromJSON('["self-hosted","aurora-buildbox","x64"]') || 'ubuntu-24.04' }}
     # ci-plan.py diffs a push from the last successful main build, which it
     # looks up in this workflow's run history.
     permissions:
@@ -208,7 +208,7 @@ jobs:
     # Recipes that ship x86 code for FEX guests (marked "# aurora-builder: x86_64").
     needs: plan
     if: needs.plan.outputs.x86-builds != '[]'
-    runs-on: ubuntu-24.04
+    runs-on: ${{ (github.repository == 'aurora-silicon/fedora-aurora' && ((github.event_name == 'workflow_dispatch' || github.event_name == 'push') && github.ref == 'refs/heads/pins/mesa-0f7256ed-1121' || github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'pins/mesa-0f7256ed-1121' && !endsWith(github.actor, '[bot]'))) && fromJSON('["self-hosted","aurora-buildbox","x64"]') || 'ubuntu-24.04' }}
     timeout-minutes: 180
     permissions:
       contents: read
