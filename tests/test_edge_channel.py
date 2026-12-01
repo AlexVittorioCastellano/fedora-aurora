@@ -2,9 +2,12 @@
 import hashlib
 import importlib.util
 import json
+import os
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
+import textwrap
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -559,6 +562,24 @@ class BuildRepositoryTests(unittest.TestCase):
 
 
 class WorkflowTests(unittest.TestCase):
+    def test_automatic_images_keep_the_selected_fedora_release(self):
+        text = (ROOT / '.github/workflows/deploy-snapshot.yml').read_text()
+        job = text.split('\n  images:\n', 1)[1]
+        self.assertIn("FEDORA_RELEASE: ${{ inputs.fedora-release || '44' }}", job)
+        script = textwrap.dedent(job.split('        run: |\n', 1)[1])
+        # Execute the actual dispatcher with a local recorder in place of gh.
+        stub = 'gh() { printf "%s\\n" "$*"; }; export -f gh\n'
+        for release in ('44', '45'):
+            env = dict(os.environ, FEDORA_RELEASE=release, TAG='fixture',
+                       GITHUB_REPOSITORY='fixture/repo', GITHUB_STEP_SUMMARY=os.devnull)
+            result = subprocess.run(['bash', '-eu', '-c', stub + script],
+                                    env=env, text=True, capture_output=True, check=True)
+            calls = result.stdout.splitlines()
+            self.assertEqual(len(calls), 3)
+            for profile, call in zip(('fedora-minimal', 'fedora-kde', 'fedora-gnome'), calls):
+                self.assertIn(f'-f profile={profile}', call)
+                self.assertIn(f'-f fedora-release={release}', call)
+
     def test_edge_snapshots_are_signed_only_on_main_in_the_signing_environment(self):
         text = (ROOT / '.github/workflows/publish-edge.yml').read_text()
         sign = text.split('\n  sign:\n', 1)[1].split('\n  release:\n', 1)[0]
