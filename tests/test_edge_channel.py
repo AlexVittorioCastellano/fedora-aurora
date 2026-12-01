@@ -1,5 +1,6 @@
 """The Edge package feed, Edge snapshots and Edge images (aurora-distributions docs/edge-train.md)."""
 import hashlib
+import io
 import importlib.util
 import json
 import os
@@ -10,6 +11,7 @@ import tempfile
 import textwrap
 from types import SimpleNamespace
 import unittest
+import zipfile
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -422,6 +424,11 @@ class EdgeBaseProvenanceTests(unittest.TestCase):
         )
         self.commit('update kernel')
         self.current_commit = self.git('rev-parse', 'HEAD')
+        # These fixtures isolate recipe/architecture/job checks. The archive and
+        # cryptographic-output boundary is exercised separately below.
+        self.producer_patch = patch.object(base_verifier, 'receipt_producer', return_value=1)
+        self.producer_patch.start()
+        self.addCleanup(self.producer_patch.stop)
 
     def git(self, *args):
         return subprocess.check_output(['git', '-C', str(self.repo), *args], text=True).strip()
@@ -470,7 +477,7 @@ class EdgeBaseProvenanceTests(unittest.TestCase):
             'publishing_commit': self.current_commit,
             'base_release': prior_tag if carried else '',
             'builds': [{
-                'id': 46481783702, 'head_sha': self.current_commit,
+                'id': 46481783702, 'run_attempt': 1, 'head_sha': self.current_commit,
                 'path': '.github/workflows/rpms.yml', 'event': 'push', 'conclusion': 'success',
             }],
             'receipts': [self.receipt_for(n, fedora, commit=self.current_commit) for n in direct_names],
@@ -480,7 +487,7 @@ class EdgeBaseProvenanceTests(unittest.TestCase):
             'publishing_commit': self.base_commit,
             'base_release': '',
             'builds': [{
-                'id': 45517381743, 'head_sha': self.base_commit,
+                'id': 45517381743, 'run_attempt': 1, 'head_sha': self.base_commit,
                 'path': '.github/workflows/rpms.yml', 'event': 'workflow_dispatch', 'conclusion': 'success',
             }],
             'receipts': [self.receipt_for(n, fedora, commit=self.base_commit) for n in carried],
@@ -493,20 +500,20 @@ class EdgeBaseProvenanceTests(unittest.TestCase):
 
     def make_api(self, fedora, hosted=True, missing_package=None):
         def api(route, paginate=False):
-            if route.endswith('/actions/runs/46481783702'):
+            if route.endswith(('/actions/runs/46481783702', '/actions/runs/46481783702/attempts/1')):
                 return {
-                    'id': 46481783702, 'head_sha': self.current_commit,
+                    'id': 46481783702, 'run_attempt': 1, 'head_sha': self.current_commit,
                     'path': '.github/workflows/rpms.yml', 'event': 'push', 'conclusion': 'success',
                     'head_repository': {'full_name': 'aurora-silicon/fedora-aurora'},
                 }
-            if route.endswith('/actions/runs/45517381743'):
+            if route.endswith(('/actions/runs/45517381743', '/actions/runs/45517381743/attempts/1')):
                 return {
-                    'id': 45517381743, 'head_sha': self.base_commit,
+                    'id': 45517381743, 'run_attempt': 1, 'head_sha': self.base_commit,
                     'path': '.github/workflows/rpms.yml', 'event': 'workflow_dispatch', 'conclusion': 'success',
                     'head_repository': {'full_name': 'aurora-silicon/fedora-aurora'},
                 }
             group = 'GitHub Actions' if hosted else 'aurora-gcp-arm64'
-            if '/46481783702/jobs' in route:
+            if '/46481783702/attempts/1/jobs' in route:
                 jobs = []
                 for name in ('kernel-aurora', 'mesa-aurora', 'aurora-flatpak-gl'):
                     if name == missing_package:
@@ -517,7 +524,7 @@ class EdgeBaseProvenanceTests(unittest.TestCase):
                     jobs.append({'name': f'rpm-x86 ({fedora}, mesa-aurora-fex-guest)', 'conclusion': 'success',
                                  'runner_group_name': group, 'labels': ['ubuntu-24.04']})
                 return [{'jobs': jobs}]
-            if '/45517381743/jobs' in route:
+            if '/45517381743/attempts/1/jobs' in route:
                 jobs = []
                 if missing_package != 'firefox':
                     jobs.append({'name': f'rpm-heavy ({fedora}, firefox)', 'conclusion': 'success',
@@ -617,6 +624,85 @@ class EdgeBaseProvenanceTests(unittest.TestCase):
                     ),
                     fedora=44, tag=tag, repository='aurora-silicon/fedora-aurora', root=self.repo,
                 )
+
+    def test_unsigned_receipt_is_bound_to_archive_and_exact_attested_attempt(self):
+        self.producer_patch.stop()
+        real_run, real_output = subprocess.run, subprocess.check_output
+        repo = 'aurora-silicon/fedora-aurora'
+        _, _, _, direct, _, _, prior = self.build_fixture(44)
+        # Exercise both a direct package and the origin of a carried package.
+        for builds, name in ((direct, 'kernel-aurora'), (prior, 'firefox')):
+            run = builds['builds'][0]
+            receipt = next(row for row in builds['receipts'] if row['package'] == name)
+            payloads = {}
+            for row in receipt['artifacts']:
+                data = ('original-' + row['filename']).encode()
+                payloads[row['filename']] = data
+                row.update(sha256=hashlib.sha256(data).hexdigest(), bytes=len(data))
+            data = io.BytesIO()
+            with zipfile.ZipFile(data, 'w') as bundle:
+                bundle.writestr(f'out/manifests/{name}.json', json.dumps(receipt))
+                for filename, content in payloads.items():
+                    bundle.writestr('out/rpms/' + filename, content)
+            archive = data.getvalue()
+            artifact = {'id': 123, 'name': fedoralib.artifact(name, 44), 'expired': False,
+                        'digest': 'sha256:' + hashlib.sha256(archive).hexdigest(),
+                        'workflow_run': {'id': run['id'], 'head_sha': run['head_sha']}}
+            proof = make_attestation({x['filename']: x['sha256'] for x in receipt['artifacts']})
+            cert = proof['verificationResult']['signature']['certificate']
+            cert.update(sourceRepositoryURI=f'https://github.com/{repo}', sourceRepositoryDigest=run['head_sha'],
+                        runInvocationURI=f'https://github.com/{repo}/actions/runs/{run["id"]}/attempts/1')
+            queried = []
+            api_fixture = self.make_api(44)
+
+            def api(route, **kwargs):
+                queried.append(route)
+                if '/artifacts?' in route:
+                    return [{'artifacts': [artifact]}]
+                return api_fixture(route, **kwargs)
+
+            def command(argv, **kwargs):
+                if argv[:2] == ['gh', 'api']:
+                    kwargs['stdout'].write(archive)
+                    return subprocess.CompletedProcess(argv, 0)
+                return real_run(argv, **kwargs)
+
+            def verified(argv, **kwargs):
+                if argv[:3] == ['gh', 'attestation', 'verify']:
+                    anchor = Path(argv[3])
+                    self.assertEqual(hashlib.sha256(anchor.read_bytes()).hexdigest(),
+                                     next(row['sha256'] for row in receipt['artifacts'] if row['filename'] == anchor.name))
+                    self.assertIn('--deny-self-hosted-runners', argv)
+                    self.assertEqual(argv[argv.index('--source-digest') + 1], run['head_sha'])
+                    return json.dumps([proof]).encode()
+                return real_output(argv, **kwargs)
+
+            def check(selected):
+                base_verifier.verify_snapshot_producer(
+                    builds, [selected], self.current_commit, self.root / 'extracted', fedora=44,
+                    repository=repo, root=self.repo, api=api)
+
+            with self.subTest(package=name), patch.object(subprocess, 'run', side_effect=command), \
+                    patch.object(subprocess, 'check_output', side_effect=verified):
+                check(receipt)
+                self.assertTrue(any('/attempts/1/jobs?' in route for route in queried))
+                # Identical name, size, recipe and hosted job, different unsigned bytes.
+                different = json.loads(json.dumps(receipt))
+                different['artifacts'][0]['sha256'] = 'e' * 64
+                with self.assertRaisesRegex(ValueError, 'lack verified hosted'):
+                    check(different)
+                cert['runInvocationURI'] = cert['runInvocationURI'].replace('/attempts/1', '/attempts/2')
+                with self.assertRaisesRegex(ValueError, 'lack verified hosted'):
+                    check(receipt)
+                cert['runInvocationURI'] = cert['runInvocationURI'].replace('/attempts/2', '/attempts/1')
+                # A proof for just one file cannot authenticate a whole receipt.
+                removed = proof['verificationResult']['statement']['subject'].pop()
+                with self.assertRaisesRegex(ValueError, 'lack verified hosted'):
+                    check(receipt)
+                proof['verificationResult']['statement']['subject'].append(removed)
+                artifact['digest'] = 'sha256:' + '0' * 64
+                with self.assertRaisesRegex(ValueError, 'artifact digest differs'):
+                    check(receipt)
 
     def test_manifest_asset_base_is_bound_to_requested_current_and_predecessor_tags(self):
         tag, prior_tag, manifest, builds, checksums, prior_manifest, prior_builds = self.build_fixture(44, carried=())
@@ -990,6 +1076,80 @@ class WorkflowTests(unittest.TestCase):
             for profile, call in zip(('fedora-minimal', 'fedora-kde', 'fedora-gnome'), calls):
                 self.assertIn(f'-f profile={profile}', call)
                 self.assertIn(f'-f fedora-release={release}', call)
+
+    def test_testing_authentication_requires_complete_binary_inventory_in_both_modes(self):
+        text = (ROOT / '.github/workflows/publish-edge.yml').read_text()
+        block = text.split('      - name: Authenticate the Testing base snapshot\n', 1)[1]
+        script = textwrap.dedent(block.split('        run: |\n', 1)[1].split('      - id: packaged-sources', 1)[0])
+        # Run the real shared authentication prefix, before the signed-base-only
+        # producer check and source extraction (which have separate coverage).
+        script = script.split('if [[ $SIGNED_BASE == true ]]; then\n  python3 scripts/verify-edge-base.py', 1)[0]
+        self.assertIn('verify_binary_inventory', script)
+        self.assertNotIn('python3 scripts/verify-edge-base.py', script)
+        stub = """gh() {
+          if [[ $1 == release ]]; then
+            mkdir base
+            cp "$FIXTURE"/*.rpm "$FIXTURE"/manifest.json "$FIXTURE"/SHA256SUMS "$FIXTURE"/builds.json base/
+          else
+            cat "$FIXTURE/proof.json"
+          fi
+        }; export -f gh
+        """
+        for fedora in (44, 45):
+            for signed in ('true', 'false'):
+                with self.subTest(fedora=fedora, signed=signed), tempfile.TemporaryDirectory() as temporary:
+                    directory = Path(temporary)
+                    fixture = directory / 'fixture'
+                    fixture.mkdir()
+                    tag = fedoralib.prefix(fedora) + '20261201.1'
+                    names = [f'aura-1-1.fc{fedora}.aarch64.rpm', f'mesa-1-1.fc{fedora}.aarch64.rpm']
+                    data = {name: name.encode() for name in names}
+                    hashes = {name: hashlib.sha256(content).hexdigest() for name, content in data.items()}
+                    manifest = make_manifest(hashes, tag=tag, channel='testing', fedora=fedora)
+                    metadata = {'manifest.json': json.dumps(manifest).encode(),
+                                'builds.json': json.dumps({'publishing_commit': 'a' * 40}).encode()}
+                    for name, content in {**data, **metadata}.items():
+                        (fixture / name).write_bytes(content)
+                        hashes[name] = hashlib.sha256(content).hexdigest()
+                    (fixture / 'SHA256SUMS').write_text(''.join(f'{sha}  {name}\n' for name, sha in hashes.items()))
+                    (fixture / 'proof.json').write_text(json.dumps([make_attestation(hashes)]))
+                    counter = 0
+
+                    def run():
+                        nonlocal counter
+                        counter += 1
+                        cwd = directory / f'run-{counter}'
+                        cwd.mkdir()
+                        (cwd / 'scripts').symlink_to(ROOT / 'scripts', target_is_directory=True)
+                        (cwd / 'keys').symlink_to(ROOT / 'keys', target_is_directory=True)
+                        return subprocess.run(['bash', '-eu', '-c', stub + script], cwd=cwd,
+                                              env={**os.environ, 'FIXTURE': str(fixture), 'BASE_RELEASE': tag,
+                                                   'SIGNED_BASE': signed, 'FEDORA_RELEASE': str(fedora),
+                                                   'GITHUB_REPOSITORY': 'aurora-silicon/fedora-aurora'},
+                                              capture_output=True, text=True)
+
+                    self.assertEqual((positive := run()).returncode, 0, positive.stderr)
+                    (fixture / names[1]).unlink()
+                    self.assertNotEqual(run().returncode, 0)  # authentic manifest; incomplete download
+                    (fixture / names[1]).write_bytes(b'changed')
+                    self.assertNotEqual(run().returncode, 0)
+                    (fixture / names[1]).write_bytes(data[names[1]])
+                    extra = fixture / f'extra-1-1.fc{fedora}.noarch.rpm'
+                    extra.write_bytes(b'extra')
+                    self.assertNotEqual(run().returncode, 0)
+                    extra.unlink()
+                    # Source assets are checked against their attested digests,
+                    # but are not required members of the binary manifest.
+                    source = fixture / f'mesa-1-1.fc{fedora}.src.rpm'
+                    source.write_bytes(b'source rpm')
+                    hashes[source.name] = hashlib.sha256(source.read_bytes()).hexdigest()
+                    (fixture / 'SHA256SUMS').write_text(''.join(f'{sha}  {name}\n' for name, sha in hashes.items()))
+                    (fixture / 'proof.json').write_text(json.dumps([make_attestation(hashes)]))
+                    self.assertEqual((with_source := run()).returncode, 0, with_source.stderr)
+                    source.write_bytes(b'changed source')
+                    self.assertNotEqual(run().returncode, 0)
+                    source.unlink()
+                    self.assertEqual((without_source := run()).returncode, 0, without_source.stderr)
 
     def test_publish_edge_tag_step_dispatch_gate_cases(self):
         text = (ROOT / '.github/workflows/publish-edge.yml').read_text()

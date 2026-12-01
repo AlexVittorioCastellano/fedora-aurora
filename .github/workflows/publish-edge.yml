@@ -203,6 +203,7 @@ jobs:
                   or manifest.get('signing_key') != expected_fpr):
               raise ValueError('the Testing base manifest does not match the expected release or signing key')
           edgelib.verify_asset_base(manifest.get('asset_base'), base_tag, repository=repo)
+          edgelib.verify_binary_inventory(Path('base'), manifest, listed)
           PY
           (cd base && sha256sum --strict --ignore-missing -c SHA256SUMS)
           if [[ $SIGNED_BASE == true ]]; then

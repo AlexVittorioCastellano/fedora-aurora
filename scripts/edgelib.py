@@ -2,6 +2,8 @@
 
 Kept out of fedoralib.SHARED: Edge publication is not RPM build tooling.
 """
+import hashlib
+from pathlib import Path
 import re
 import urllib.parse
 
@@ -25,6 +27,31 @@ def binary_rpm(filename):
 
 def asset_name(filename):
     return re.sub(r'[^A-Za-z0-9._-]', '.', filename)
+
+
+def verify_binary_inventory(directory, manifest, checksums):
+    """Match every downloaded binary byte-for-byte before any Edge overlay.
+
+    Source RPMs are separate release assets, not members of the binary repo;
+    when downloaded, they must still match the authenticated checksums.
+    """
+    expected = {}
+    for row in manifest.get('packages') or ():
+        name, sha = row.get('filename'), row.get('sha256')
+        if (not isinstance(name, str) or Path(name).name != name or not binary_rpm(name)
+                or name in expected or not SHA256.fullmatch(sha or '')):
+            raise ValueError('invalid Testing binary manifest inventory')
+        expected[name] = sha
+    files = list(Path(directory).glob('*.rpm'))
+    if not expected or {p.name for p in files if binary_rpm(p.name)} != set(expected):
+        raise ValueError('downloaded Testing binary inventory differs from the signed manifest')
+    for path in files:
+        if path.is_symlink() or not path.is_file():
+            raise ValueError('unsafe Testing RPM path')
+        with path.open('rb') as stream:
+            actual = hashlib.file_digest(stream, 'sha256').hexdigest()
+        if actual != checksums.get(path.name) or (binary_rpm(path.name) and actual != expected[path.name]):
+            raise ValueError(f'Testing RPM digest differs from authenticated inventory: {path.name}')
 
 
 def snapshot(tag, fedora=44):

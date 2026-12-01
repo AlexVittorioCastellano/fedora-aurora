@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
@@ -92,7 +93,8 @@ def validate_builds(builds, fedora=45):
                 or not isinstance(head_sha, str) or not HEX40.fullmatch(head_sha)
                 or run.get('path') != '.github/workflows/rpms.yml'
                 or run.get('event') not in ('push', 'workflow_dispatch')
-                or run.get('conclusion') != 'success'):
+                or run.get('conclusion') != 'success'
+                or ('run_attempt' in run and (type(run['run_attempt']) is not int or run['run_attempt'] <= 0))):
             raise ValueError(f'ineligible Fedora {fedora} producing build run: {run!r}')
         if run_id in seen and seen[run_id] != run:
             raise ValueError(f'conflicting Fedora {fedora} build run metadata for run {run_id}')
@@ -183,6 +185,98 @@ def expected_builder_jobs(name, fedora, arch, heavy):
     return names, 'ubuntu-24.04-arm'
 
 
+def attested_attempt(proof, receipt, repository, run):
+    """Bind the complete unsigned package inventory to one GitHub-issued run attempt."""
+    expected = {item['filename']: item['sha256'] for item in receipt['artifacts']}
+    prefix = f'https://github.com/{repository}/actions/runs/{run["id"]}/attempts/'
+    for entry in proof:
+        result = entry.get('verificationResult') or {}
+        cert = (result.get('signature') or {}).get('certificate') or {}
+        invocation = cert.get('runInvocationURI', '')
+        if (cert.get('runnerEnvironment') != 'github-hosted'
+                or cert.get('sourceRepositoryDigest') != run['head_sha']
+                or cert.get('sourceRepositoryURI') != f'https://github.com/{repository}'
+                or not invocation.startswith(prefix)):
+            continue
+        suffix = invocation[len(prefix):]
+        if not suffix.isdigit() or int(suffix) <= 0 or str(int(suffix)) != suffix:
+            continue
+        attempt = int(suffix)
+        if run.get('run_attempt') not in (None, attempt):
+            continue
+        subjects = (result.get('statement') or {}).get('subject') or []
+        names = [item.get('name') for item in subjects]
+        actual = {item.get('name'): (item.get('digest') or {}).get('sha256') for item in subjects}
+        if len(names) == len(set(names)) and actual == expected:
+            return attempt
+    return None
+
+
+def receipt_producer(receipt, repository, run, fedora, fetch, cache):
+    """Verify an unsigned anchor RPM, then all receipt subjects in its signed statement.
+
+    Testing RPMs have been signed since the build receipt was recorded. Fetch
+    the original package artifact so verification uses the builder's bytes.
+    Only the small receipt and smallest RPM are extracted, not the full tree.
+    """
+    key = ('artifacts', run['id'])
+    if key not in cache:
+        pages = fetch(f'repos/{repository}/actions/runs/{run["id"]}/artifacts?per_page=100', paginate=True)
+        cache[key] = [artifact for page in pages for artifact in page.get('artifacts', ())]
+    name = receipt['package']
+    wanted = {item['filename']: item for item in receipt['artifacts']}
+    anchor_name = min(wanted, key=lambda filename: wanted[filename]['bytes'])
+    for artifact in cache[key]:
+        workflow = artifact.get('workflow_run') or {}
+        if (artifact.get('name') != fedoralib.artifact(name, fedora)
+                or artifact.get('expired') is not False
+                or workflow.get('id') != run['id'] or workflow.get('head_sha') != run['head_sha']):
+            continue
+        if (type(artifact.get('id')) is not int or artifact['id'] <= 0
+                or not re.fullmatch(r'sha256:[0-9a-f]{64}', artifact.get('digest', ''))):
+            raise ValueError(f'{name}: invalid original build artifact identity')
+        with tempfile.TemporaryDirectory(prefix='edge-producer-') as temporary:
+            directory = Path(temporary)
+            archive = directory / 'build.zip'
+            with archive.open('wb') as output:
+                subprocess.run(['gh', 'api', f'repos/{repository}/actions/artifacts/{artifact["id"]}/zip'],
+                               stdout=output, check=True, timeout=600)
+            if 'sha256:' + digest(archive) != artifact['digest']:
+                raise ValueError(f'{name}: original build artifact digest differs')
+            with zipfile.ZipFile(archive) as contents:
+                files = [item for item in contents.infolist() if not item.is_dir()]
+                if (sum(item.file_size for item in files) > 4 * 1024**3
+                        or any(Path(item.filename).is_absolute() or '..' in Path(item.filename).parts
+                               or (item.external_attr >> 16) & 0o170000 not in (0, 0o100000)
+                               for item in files)):
+                    raise ValueError(f'{name}: unsafe original build archive')
+                manifests = [item for item in files if Path(item.filename).name == name + '.json']
+                if len(manifests) != 1 or manifests[0].file_size > 1024**2:
+                    raise ValueError(f'{name}: ambiguous original build receipt')
+                original = json.loads(contents.read(manifests[0]))
+                if original != receipt:
+                    continue
+                rpms = [item for item in files if item.filename.endswith('.rpm')]
+                if len(rpms) != len(wanted) or {Path(item.filename).name for item in rpms} != set(wanted):
+                    raise ValueError(f'{name}: original RPM inventory differs from receipt')
+                anchor, = [item for item in rpms if Path(item.filename).name == anchor_name]
+                if anchor.file_size != wanted[anchor_name]['bytes']:
+                    raise ValueError(f'{name}: original anchor size differs')
+                path = directory / anchor_name
+                path.write_bytes(contents.read(anchor))
+            if digest(path) != wanted[anchor_name]['sha256']:
+                raise ValueError(f'{name}: original anchor digest differs')
+            proof = json.loads(subprocess.check_output([
+                'gh', 'attestation', 'verify', str(path), '--repo', repository,
+                '--signer-workflow', f'{repository}/.github/workflows/rpms.yml',
+                '--source-digest', run['head_sha'], '--deny-self-hosted-runners', '--format', 'json',
+            ], timeout=90))
+            attempt = attested_attempt(proof, receipt, repository, run)
+            if attempt is not None:
+                return attempt
+    return None
+
+
 def verify_snapshot_producer(builds, used_receipts, current_commit, scratch, fedora=45,
                              repository=None, root=ROOT, api=None, run_cache=None):
     """Verify producing runs, ancestry, SHARED build tooling, recipe inputs, arch, and hosted builder jobs."""
@@ -240,29 +334,39 @@ def verify_snapshot_producer(builds, used_receipts, current_commit, scratch, fed
                     or meta.get('head_sha') != run['head_sha']
                     or meta.get('path') != '.github/workflows/rpms.yml'
                     or meta.get('event') not in ('push', 'workflow_dispatch')
-                    or meta.get('conclusion') != 'success'
                     or (meta.get('head_repository') or {}).get('full_name') != repository):
                 raise ValueError(f'build run {run_id} failed live producer verification')
-            pages = fetch(f'repos/{repository}/actions/runs/{run_id}/jobs?filter=all&per_page=100', paginate=True)
-            hosted_jobs = {}
-            for page in pages or ():
-                for job in page.get('jobs') or ():
-                    if (job.get('conclusion') == 'success'
-                            and job.get('runner_group_name') == 'GitHub Actions'):
-                        hosted_jobs.setdefault(job['name'], set()).update(job.get('labels') or ())
-            cache[run_id] = (run['head_sha'], hosted_jobs)
-        run_sha, hosted_jobs = cache[run_id]
+            cache[run_id] = meta
         for name in list(unmatched):
             expected_arch, is_heavy, expected_inputs, source_pin = requirements[name]
-            job_names, expected_label = expected_builder_jobs(name, fedora, expected_arch, is_heavy)
-            if not any(expected_label in hosted_jobs.get(job_name, ()) for job_name in job_names):
-                continue
-            if run_sha != source_commit:
-                run_dir = _extract_package(root, run_sha, name, scratch)
+            if run['head_sha'] != source_commit:
+                run_dir = _extract_package(root, run['head_sha'], name, scratch)
                 if (fedoralib.recipe_inputs(run_dir, name, fedora) != expected_inputs
                         or fedoralib.sources(run_dir, fedora).get(name) != source_pin):
                     continue
-            unmatched.remove(name)
+            attempt = receipt_producer(by_package[name], repository, run, fedora, fetch, cache)
+            if attempt is None:
+                continue
+            job_key = ('jobs', run_id, attempt)
+            if job_key not in cache:
+                meta = fetch(f'repos/{repository}/actions/runs/{run_id}/attempts/{attempt}')
+                if (meta.get('id') != run_id or meta.get('head_sha') != run['head_sha']
+                        or meta.get('run_attempt') != attempt or meta.get('conclusion') != 'success'
+                        or meta.get('path') != '.github/workflows/rpms.yml'
+                        or (meta.get('head_repository') or {}).get('full_name') != repository):
+                    raise ValueError(f'build run {run_id}/{attempt} failed exact-attempt verification')
+                pages = fetch(f'repos/{repository}/actions/runs/{run_id}/attempts/{attempt}/jobs?per_page=100',
+                              paginate=True)
+                jobs = {}
+                for page in pages or ():
+                    for job in page.get('jobs') or ():
+                        if (job.get('conclusion') == 'success'
+                                and job.get('runner_group_name') == 'GitHub Actions'):
+                            jobs.setdefault(job['name'], set()).update(job.get('labels') or ())
+                cache[job_key] = jobs
+            job_names, label = expected_builder_jobs(name, fedora, expected_arch, is_heavy)
+            if any(label in cache[job_key].get(job_name, ()) for job_name in job_names):
+                unmatched.remove(name)
     if unmatched:
         raise ValueError(
             f'Fedora {fedora} packages lack verified hosted rpms.yml producer jobs: '
@@ -366,6 +470,7 @@ def verify(directory, repository=None, fedora=45, tag=None, root=ROOT, api=None)
     files = list(directory.glob('*.rpm'))
     if any(path.is_symlink() or not path.is_file() for path in files):
         raise ValueError(f'the Fedora {fedora} base contains an unsafe RPM path')
+    edgelib.verify_binary_inventory(directory, manifest, checksums)
     with tempfile.TemporaryDirectory(prefix=f'edge-f{fedora}-predecessors-', dir=directory.parent) as scratch:
         scratch_path = Path(scratch)
         run_cache = {}
