@@ -32,6 +32,41 @@ def attests(commit):
     return 'actions/attest-build-provenance' in workflow.stdout
 
 
+def gcp_build_invocations(metadata, repository, package, fedora):
+    if (repository != 'aurora-silicon/fedora-aurora' or metadata.get('head_branch') != 'main'
+            or metadata.get('event') not in ('push', 'workflow_dispatch')
+            or package not in ('mesa-aurora', 'kernel-aurora')):
+        return set()
+    run = metadata['id']
+    pages = lib.gh_api(f'repos/{repository}/actions/runs/{run}/jobs?filter=all&per_page=100', paginate=True)
+    names = {f'rpm ({fedora}, {package})'}
+    if fedora == 44:
+        names.add(f'F44 candidate ({package})')
+    return {
+        f'https://github.com/{repository}/actions/runs/{run}/attempts/{job["run_attempt"]}'
+        for page in pages for job in page['jobs']
+        if job['name'] in names and job['conclusion'] == 'success'
+        and job['runner_group_name'] == 'aurora-gcp-arm64'
+        and 'aurora-gcp-arm64' in job['labels']
+    }
+
+
+def verify_rpm(rpm, repository, commit, gcp_invocations):
+    command = ['gh', 'attestation', 'verify', str(rpm), '--repo', repository,
+               '--signer-workflow', f'{repository}/.github/workflows/rpms.yml', '--source-digest', commit]
+    if not gcp_invocations:
+        subprocess.run([*command, '--deny-self-hosted-runners'], check=True, stdout=subprocess.DEVNULL)
+        return
+    verified = subprocess.check_output([*command, '--source-ref', 'refs/heads/main',
+                                        '--signer-digest', commit, '--format', 'json'], text=True)
+    for entry in json.loads(verified):
+        certificate = entry['verificationResult']['signature']['certificate']
+        if (certificate.get('runnerEnvironment') == 'self-hosted'
+                and certificate.get('runInvocationURI') in gcp_invocations):
+            return
+    raise ValueError(f'{rpm.name}: no attestation from the expected Aurora GCP runner job')
+
+
 def unpack(archive, destination):
     with zipfile.ZipFile(archive) as entries:
         if sum(entry.file_size for entry in entries.infolist()) > 4 * 1024**3:
@@ -73,11 +108,9 @@ def collect(plan, repository, output, downloads, fedora=44):
             unpack(archive, artifacts / fedoralib.artifact(name, fedora))
             archive.unlink()
             if attests(metadata['head_sha']):
+                invocations = gcp_build_invocations(metadata, repository, name, fedora)
                 for rpm in sorted((artifacts / fedoralib.artifact(name, fedora) / 'out').glob('*rpms/*.rpm')):
-                    subprocess.run(['gh', 'attestation', 'verify', str(rpm), '--repo', repository,
-                                    '--signer-workflow', f'{repository}/.github/workflows/rpms.yml',
-                                    '--source-digest', metadata['head_sha'], '--deny-self-hosted-runners'],
-                                   check=True, stdout=subprocess.DEVNULL)
+                    verify_rpm(rpm, repository, metadata['head_sha'], invocations)
         count = importer.import_build(ROOT, metadata, artifacts, output, repository, matching_only=False,
                                       packages=set(group['packages']), fedora=fedora)
         if count != len(group['packages']):
