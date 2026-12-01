@@ -184,7 +184,7 @@ jobs:
               ((${#names[@]}))
               gh run download "$run" --repo "$GITHUB_REPOSITORY" "${names[@]}" --dir "downloaded/$run"
               python3 scripts/import-rpm-build.py --fedora-release "$FEDORA_RELEASE" --metadata "build-$run.json" --artifacts "downloaded/$run" \
-                --repository "$GITHUB_REPOSITORY" --output input-build --matching-only
+                --repository "$GITHUB_REPOSITORY" --output input-build --matching-only --verify-provenance
             done
           else
             python3 scripts/collect-builds.py --fedora-release "$FEDORA_RELEASE" --plan build-plan.json --repository "$GITHUB_REPOSITORY" \
