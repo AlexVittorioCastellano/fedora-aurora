@@ -11,7 +11,7 @@ ExclusiveArch: aarch64
 Provides: uboot-images-armv8
 Conflicts: uboot-images-armv8
 Requires: update-m1n1 >= 20261107
-BuildRequires: gcc make bc bison flex dtc python3 python3-pyelftools swig openssl-devel openssl-devel-engine gnutls-devel
+BuildRequires: gcc make bc bison flex dtc python3 python3-pyelftools swig openssl-devel openssl-devel-engine gnutls-devel perl-interpreter
 
 %description
 Aurora U-Boot for Apple Silicon. Built from the recorded Aurora source revision.
