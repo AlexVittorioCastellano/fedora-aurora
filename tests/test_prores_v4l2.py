@@ -1,8 +1,11 @@
 """FFmpeg and gst-plugins-good are Fedora's recipes plus the V4L2 ProRes patches."""
 import json
+import os
 from pathlib import Path
 import re
+import subprocess
 import sys
+import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -11,7 +14,8 @@ import fedoralib  # noqa: E402
 
 FFMPEG = ['0001-avcodec-v4l2_buffers-use-the-driver-s-strides-for-si.patch',
           '0002-avcodec-v4l2_context-pick-the-raw-V4L2-format-the-dr.patch',
-          '0003-avcodec-v4l2_m2m-add-ProRes-decoder-and-encoder.patch']
+          '0003-avcodec-v4l2_m2m-add-ProRes-decoder-and-encoder.patch',
+          '0004-avcodec-v4l2_m2m-pass-ProRes-encoder-colour-tags.patch']
 
 
 class ProResV4l2Tests(unittest.TestCase):
@@ -20,7 +24,7 @@ class ProResV4l2Tests(unittest.TestCase):
             files = fedoralib.recipe_files(ROOT, 'ffmpeg', fedora)
             spec = files['ffmpeg.spec'].read_text()
             with self.subTest(fedora=fedora):
-                self.assertRegex(spec, rf'(?m)^Release:\s+{release}%\{{\?dist\}}\.aurora1$')
+                self.assertRegex(spec, rf'(?m)^Release:\s+{release}%\{{\?dist\}}\.aurora2$')
                 self.assertEqual(re.findall(r'(?m)^Patch90\d:\s+(\S+)$', spec), FFMPEG)
                 for patch in FFMPEG:
                     self.assertIn(patch, files)
@@ -34,6 +38,52 @@ class ProResV4l2Tests(unittest.TestCase):
                 pin = json.loads(files['distgit.json'].read_text())
                 self.assertEqual(pin['branch'], f'f{fedora}')
                 self.assertRegex(pin['commit'], r'^[0-9a-f]{40}$')
+
+    @unittest.skipUnless(os.environ.get('PRORES_TEST_FFMPEG'), 'requires an apple-prores encoder')
+    def test_prores_encoder_colour_tags(self):
+        ffmpeg = Path(os.environ['PRORES_TEST_FFMPEG']).resolve(strict=True)
+        ffprobe = ffmpeg.with_name('ffprobe')
+        cases = (
+            ('explicit BT.601',
+             ('-vf', 'setparams=color_primaries=bt470bg:color_trc=smpte170m:colorspace=bt470bg'),
+             '05 01 06', ('bt470bg', 'smpte170m', 'bt470bg')),
+            ('unspecified', (), '01 01 01', ('bt709', 'bt709', 'bt709')),
+        )
+        fields = ('color_primaries', 'color_transfer', 'color_space')
+
+        with tempfile.TemporaryDirectory() as tmp:
+            for label, options, expected_header, expected_colours in cases:
+                with self.subTest(case=label):
+                    mov = Path(tmp) / f'{label}.mov'
+                    subprocess.run([
+                        ffmpeg, '-nostdin', '-v', 'error', '-f', 'lavfi',
+                        '-i', 'testsrc2=size=1920x1080:rate=30', '-t', '0.2',
+                        '-pix_fmt', 'nv16', *options, '-c:v', 'prores_v4l2m2m', mov,
+                    ], check=True)
+                    result = subprocess.check_output([
+                        ffprobe, '-v', 'error', '-select_streams', 'v:0',
+                        '-show_packets', '-show_streams',
+                        '-show_entries', f'packet=pos,size:stream={",".join(fields)}',
+                        '-of', 'json', mov,
+                    ])
+                    probe = json.loads(result)
+                    headers = []
+                    with mov.open('rb') as media:
+                        for packet in probe['packets']:
+                            self.assertGreaterEqual(int(packet['size']), 25)
+                            media.seek(int(packet['pos']))
+                            data = media.read(25)
+                            self.assertEqual(data[4:8], b'icpf')
+                            # The frame header follows the eight-byte frame prefix.
+                            headers.append(data[8 + 14:8 + 17].hex(' '))
+
+                    stream, = probe['streams']
+                    colours = tuple(stream.get(field) for field in fields)
+                    print(f'{label} ProRes frame header bytes 14..16: {", ".join(headers)}',
+                          flush=True)
+                    print(f'{label} ffprobe stream {"/".join(fields)}: {colours}', flush=True)
+                    self.assertEqual(headers, [expected_header] * 6)
+                    self.assertEqual(colours, expected_colours)
 
     def test_gst_plugins_good_applies_the_patch(self):
         for fedora in (44, 45):
