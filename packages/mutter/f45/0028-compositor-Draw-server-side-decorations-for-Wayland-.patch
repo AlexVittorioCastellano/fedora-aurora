@@ -28,7 +28,6 @@ actions are honoured. The edges and corners start resize grabs and set
 resize cursors. Motion is still passed on, so the client gets its leave
 event.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  src/compositor/meta-window-actor-wayland.c |  60 +-
  src/compositor/meta-window-decoration.c    | 985 +++++++++++++++++++++

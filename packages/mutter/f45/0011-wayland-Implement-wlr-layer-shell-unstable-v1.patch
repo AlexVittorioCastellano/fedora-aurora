@@ -33,7 +33,6 @@ an xdg_toplevel, so it goes through the normal window management code:
 meta_window_set_struts() lets the layer shell set struts directly,
 since they don't come from window properties.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  src/core/window-private.h              |    7 +
  src/core/window.c                      |   24 +

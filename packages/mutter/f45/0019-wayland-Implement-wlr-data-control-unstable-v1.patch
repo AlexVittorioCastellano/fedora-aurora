@@ -28,7 +28,6 @@ as the clipboard manager's saved copy. Sources send send/cancelled.
 Reusing a source raises used_source, and offering after the source was
 set raises invalid_offer.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  src/meson.build                               |   2 +
  src/wayland/meta-wayland-data-control.c       | 637 ++++++++++++++++++

@@ -2,10 +2,25 @@
   "schema": 1,
   "branch": "auto/track-sources",
   "sources": {
+    "alsa-ucm-conf-aurora": {
+      "repository": "aurora-silicon/alsa-ucm-conf-asahi",
+      "branch": "main",
+      "merge": "manual"
+    },
     "aura": {
       "repository": "aurora-silicon/aura",
       "branch": "main",
       "merge": "auto"
+    },
+    "aurora-bless": {
+      "repository": "aurora-silicon/aurora-bless",
+      "branch": "master",
+      "merge": "manual"
+    },
+    "aurora-camera-denoise": {
+      "repository": "aurora-silicon/camera-denoise",
+      "branch": "main",
+      "merge": "manual"
     },
     "aurora-diag": {
       "repository": "aurora-silicon/aurora-diag",
@@ -29,6 +44,16 @@
     },
     "aurora-xart": {
       "repository": "aurora-silicon/aurora-xart",
+      "branch": "main",
+      "merge": "manual"
+    },
+    "speakerguardd-v2": {
+      "repository": "aurora-silicon/speakerguardd",
+      "branch": "main",
+      "merge": "manual"
+    },
+    "aurora-speaker-upgrade": {
+      "repository": "aurora-silicon/speakerguardd",
       "branch": "main",
       "merge": "manual"
     },
