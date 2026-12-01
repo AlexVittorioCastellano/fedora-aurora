@@ -10,13 +10,14 @@ on:
         description: Space-separated packages; empty builds the entire set
         default: ''
       gcp_f44_candidate:
-        description: Build only the Fedora 44 Mesa and kernel candidates on the 32-vCPU pool
+        description: Build selected Fedora 44 candidates on the 32-vCPU pool
         type: boolean
         default: false
-      gcp_f44_mesa_only:
-        description: Use the already queued kernel and build only Mesa
-        type: boolean
-        default: false
+      gcp_f44_package_set:
+        description: Reuse existing artifacts outside this package set
+        type: choice
+        options: [pair, mesa, aura]
+        default: pair
 permissions:
   contents: read
 defaults:
@@ -31,7 +32,8 @@ jobs:
       inputs.gcp_f44_candidate &&
       github.repository == 'aurora-silicon/fedora-aurora' &&
       (github.ref == 'refs/heads/main' || github.ref == vars.AURORA_FEDORA_GCP_CANDIDATE_REF ||
-       github.ref == vars.AURORA_FEDORA_GCP_NEXT_REF)
+       github.ref == vars.AURORA_FEDORA_GCP_NEXT_REF ||
+       github.ref == vars.AURORA_FEDORA_GCP_AURA_REF)
     name: F44 candidate (${{ matrix.package }})
     runs-on:
       group: aurora-gcp-arm64
@@ -40,7 +42,7 @@ jobs:
       fail-fast: false
       max-parallel: 1
       matrix:
-        package: ${{ fromJSON(inputs.gcp_f44_mesa_only && '["mesa-aurora"]' || '["mesa-aurora","kernel-aurora"]') }}
+        package: ${{ fromJSON(inputs.gcp_f44_package_set == 'aura' && '["aura"]' || inputs.gcp_f44_package_set == 'mesa' && '["mesa-aurora"]' || '["mesa-aurora","kernel-aurora"]') }}
     timeout-minutes: 120
     permissions:
       contents: read

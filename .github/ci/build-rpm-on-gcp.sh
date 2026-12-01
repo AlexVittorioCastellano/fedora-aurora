@@ -9,7 +9,7 @@ case "$release" in
   *) exit 2 ;;
 esac
 case "$package" in
-  mesa-aurora|kernel-aurora) ;;
+  mesa-aurora|kernel-aurora|aura) ;;
   *) exit 2 ;;
 esac
 
