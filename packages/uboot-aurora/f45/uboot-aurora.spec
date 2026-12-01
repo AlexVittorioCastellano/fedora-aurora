@@ -1,8 +1,8 @@
 %global debug_package %{nil}
-%global commit 84382f65f6725263f1bdb3c9594607cef610e0a7
+%global commit 1ee10f7efb8b5b282f10a8c6322addfe2d606164
 Name: uboot-aurora
 Version: 2026.07
-Release: 14%{?dist}
+Release: 15%{?dist}
 Summary: Aurora U-Boot for Apple Silicon
 License: GPL-2.0-or-later
 URL: https://github.com/aurora-silicon/u-boot
@@ -10,13 +10,13 @@ Source0: uboot-aurora-%{commit}.tar.gz
 ExclusiveArch: aarch64
 Provides: uboot-images-armv8
 Conflicts: uboot-images-armv8
-BuildRequires: gcc make bc bison flex dtc python3 python3-pyelftools swig openssl3-devel openssl3-devel-engine gnutls-devel
+BuildRequires: gcc make bc bison flex dtc python3 python3-pyelftools swig openssl3-devel openssl3-devel-engine gnutls-devel perl-interpreter
 
 %description
 Aurora U-Boot for Apple Silicon. Built from the recorded Aurora source revision.
 
 %prep
-%autosetup -n u-boot-84382f65f6725263f1bdb3c9594607cef610e0a7
+%autosetup -n u-boot-1ee10f7efb8b5b282f10a8c6322addfe2d606164
 
 %build
 make O=build-aurora apple_m1_defconfig
@@ -32,6 +32,12 @@ install -Dm644 build-aurora/u-boot-nodtb.bin %{buildroot}/usr/lib/asahi-boot/u-b
 /usr/lib/asahi-boot/u-boot-nodtb.bin
 
 %changelog
+* Tue Dec 01 2026 Ryan Murray <ryan@aurorasilicon.org> - 2026.07-15
+- Track U-Boot aurora-wip at 1ee10f7e: bypass RTKit helper allocations ignore
+  an apple,dma-range that does not cover RAM (u-boot#79). With Aura 1.0.0b18
+  writing the MTP DMA window on T8112, the M2 MacBook Air keyboard and
+  trackpad come up again.
+
 * Sat Nov 28 2026 Ryan Murray <ryan@aurorasilicon.org> - 2026.07-14
 - Track U-Boot aurora-wip at 84382f65: adds cold MTP handoff (u-boot#69),
   blinking text cursor and ANSI line-start fix for GRUB (u-boot#74),
