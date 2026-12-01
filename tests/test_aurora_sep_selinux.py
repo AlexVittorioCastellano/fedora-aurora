@@ -152,6 +152,10 @@ class TouchIdRearmPolicyTests(unittest.TestCase):
                          ['aurora_touchid_rearm_t', 'aurora_touchid_rearm_t'])
         self.assertNotRegex(self.te, r'process2')
 
+    def test_rearm_clients_include_openssh_session_domain(self):
+        for client in ('xdm_t', 'policykit_auth_t', 'local_login_t', 'sshd_t', 'sshd_session_t'):
+            self.assertIn(f'aurora_touchid_rearm_client({client})', self.te)
+
 
 def hint_harness():
     script = (PKG / 'aurora-sep-ready').read_text()
