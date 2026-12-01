@@ -1,8 +1,8 @@
-%global commit a4153c8fefd6d3acdf64020c624008637c158e8e
+%global commit c5bf0a743d3c0c0b31cbfd53c5d3ca10e5c0a15b
 %global debug_package %{nil}
 Name: mesa-aurora
 Version: 26.3.0
-Release: 38%{?dist}.aurora
+Release: 39%{?dist}.aurora
 Summary: Aurora OpenGL, Vulkan and VA-API drivers for Apple Silicon and PCIe eGPUs
 License: MIT
 URL: https://github.com/aurora-silicon/mesa
@@ -232,6 +232,10 @@ strings %{buildroot}%{_libdir}/libvulkan_asahi.so | grep -F "Mesa " | grep -F "(
 %{_libdir}/libRusticlOpenCL.so
 
 %changelog
+* Tue Dec 01 2026 Aurora Silicon <hey@djdev.me> - 26.3.0-39
+- Track aurora-silicon/mesa aurora-wip at c5bf0a7.
+- Upstream head: Merge pull request #1475
+
 * Tue Dec 01 2026 Aurora Silicon <hey@djdev.me> - 26.3.0-38
 - Track aurora-silicon/mesa aurora-wip at a4153c8.
 - Upstream head: Merge pull request #1468 from aurora-silicon/fix/neo-agx3b-r0-wait-carriers
