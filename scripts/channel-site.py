@@ -49,13 +49,14 @@ def publisher(channel):
     return '.github/workflows/' + ('publish-edge.yml' if lane(channel) == 'edge' else 'publish.yml')
 
 
-def edge_gate(record, tag, sources, adopted=None, fedora=44):
+def edge_gate(record, tag, sources, adopted=None, fedora=44, manifest=None, adopted_manifest=None):
     """Edge serves the qualified kernel and Mesa of the adopted aurora-distributions Edge train.
 
     `sources` is the snapshot's edge-sources.json. The snapshot the train names
     moves every distribution's Edge feed at adoption. A later snapshot may only
     refresh the Testing userspace: `adopted` (the named snapshot's record) must
-    carry the very same signed kernel and Mesa RPMs. A new pair is a new train.
+    carry the very same signed kernel and Mesa RPMs (verified by signed manifest
+    SHA-256 digests). A new pair is a new train.
     """
     entry = ((record or {}).get('distributions') or {}).get('fedora') or {}
     version = (record or {}).get('schema_version')
@@ -71,7 +72,17 @@ def edge_gate(record, tag, sources, adopted=None, fedora=44):
         raise ValueError(f'{tag} is not the adopted Fedora 45 Edge snapshot')
     if (not adopted or adopted.get('packaged_sources') != record.get('pair')
             or type(adopted.get('signing_run')) is not int or adopted.get('signing_run') <= 0
-            or any(sources.get(key) != adopted.get(key) for key in ('signing_run', 'mesa_signing_run', 'edge_rpms'))):
+            or any(sources.get(key) != adopted.get(key) for key in ('signing_run', 'mesa_signing_run', 'edge_rpms'))
+            or manifest is None or adopted_manifest is None):
+        raise ValueError(f'{tag} is neither the adopted Edge train snapshot nor a refresh of its kernel and Mesa RPMs')
+    try:
+        current_digests = edgelib.edge_rpm_digests(manifest, sources)
+        adopted_digests = edgelib.edge_rpm_digests(adopted_manifest, adopted)
+    except ValueError as error:
+        raise ValueError(
+            f'{tag} is neither the adopted Edge train snapshot nor a refresh of its kernel and Mesa RPMs: {error}'
+        ) from error
+    if current_digests != adopted_digests:
         raise ValueError(f'{tag} is neither the adopted Edge train snapshot nor a refresh of its kernel and Mesa RPMs')
     return 'refresh'
 
@@ -108,12 +119,13 @@ def verify_attestation(directory, repository, channel='testing'):
                 if name.startswith('repository-metadata-') and name.endswith('.tar.gz'))
     result = subprocess.run(['gh', 'attestation', 'verify', str(directory / archive), '--repo', repository,
                              '--signer-workflow', f'{repository}/{publisher(channel)}',
+                             '--source-ref', 'refs/heads/main',
                              '--deny-self-hosted-runners', '--format', 'json'],
                             check=True, capture_output=True, text=True)
-    attestations = ({(s['name'], s['digest']['sha256']) for s in v['verificationResult']['statement']['subject']}
-                    for v in json.loads(result.stdout))
-    if not any(listed.items() <= subjects for subjects in attestations):
-        raise ValueError('the provenance attestation does not cover every snapshot asset')
+    try:
+        edgelib.verify_single_attestation(json.loads(result.stdout), listed, source_ref='refs/heads/main')
+    except ValueError as error:
+        raise ValueError('the provenance attestation does not cover every snapshot asset on main') from error
     return 'verified'
 
 
@@ -142,8 +154,10 @@ def fetch_snapshot(repository, tag, channel, site, work, home, fingerprint, fedo
             or manifest.get('fedora') != fedora or manifest.get('channel') != lane(channel)
             or manifest.get('architecture') != 'aarch64'):
         raise ValueError(f'{tag}: metadata is not signed by the release key')
-    if not manifest.get('asset_base', '').endswith('/' + tag):
-        raise ValueError(f'{tag}: metadata points at another release')
+    try:
+        edgelib.verify_asset_base(manifest.get('asset_base'), tag, repository=repository)
+    except ValueError as error:
+        raise ValueError(f'{tag}: metadata points at another release') from error
     target = site / str(fedora) / channel / 'aarch64'
     target.parent.mkdir(parents=True, exist_ok=True)
     shutil.copytree(source, target)
@@ -217,12 +231,18 @@ def assemble(args):
         record = json.loads(Path(args.edge_train).read_text())
         named = ((record.get('distributions') or {}).get('fedora') or {}).get('snapshot')
         sources = verified_edge_sources(work, args.fedora_release)
+        manifest = json.loads((site / f'{args.fedora_release}/edge/aarch64/manifest.json').read_text())
         adopted = None
+        adopted_manifest = None
         if args.fedora_release == 44 and named and named != tag:
             reference = work / 'adopted-edge'
             fetch_snapshot(repository, named, 'edge', reference / 'site', reference, home, fingerprint, args.fedora_release)
             adopted = verified_edge_sources(reference, args.fedora_release)
-        kind = edge_gate(record, tag, sources, adopted, args.fedora_release)
+            adopted_manifest = json.loads(
+                (reference / f'site/{args.fedora_release}/edge/aarch64/manifest.json').read_text()
+            )
+        kind = edge_gate(record, tag, sources, adopted, args.fedora_release,
+                         manifest=manifest, adopted_manifest=adopted_manifest)
         print(f'Edge {kind}: {tag} (adopted train {record.get("release")}, snapshot {named})')
     report = ''
     live = live_repository(args.site_url, args.channel, work, home, args.fedora_release)

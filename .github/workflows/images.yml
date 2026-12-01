@@ -49,10 +49,37 @@ jobs:
           download="$RUNNER_TEMP/edge-snapshot"
           gh release download "$EDGE_SNAPSHOT" --repo "$GITHUB_REPOSITORY" --dir "$download" \
             --pattern 'repository-metadata-*' --pattern edge-sources.json --pattern SHA256SUMS
-          for subject in "$download/repository-metadata-$EDGE_SNAPSHOT.tar.gz" "$download/edge-sources.json"; do
-            gh attestation verify "$subject" --repo "$GITHUB_REPOSITORY" \
-              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/publish-edge.yml" --deny-self-hosted-runners
-          done
+          gh attestation verify "$download/repository-metadata-$EDGE_SNAPSHOT.tar.gz" --repo "$GITHUB_REPOSITORY" \
+            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/publish-edge.yml" \
+            --source-ref refs/heads/main --deny-self-hosted-runners --format json > "$download/attestation.json"
+          python3 - "$download" "$EDGE_SNAPSHOT" <<'PY'
+          import hashlib, json, sys
+          from pathlib import Path
+          sys.path.insert(0, 'scripts')
+          import edgelib
+          download = Path(sys.argv[1])
+          tag = sys.argv[2]
+          listed = {}
+          for line in (download / 'SHA256SUMS').read_text().splitlines():
+              digest, name = line.split(maxsplit=1)
+              listed[name.lstrip('*')] = digest
+          required = [f'repository-metadata-{tag}.tar.gz', f'repository-metadata-{tag}.tar.gz.asc', 'edge-sources.json']
+          expected = {}
+          for name in required:
+              path = download / name
+              if path.is_symlink() or not path.is_file():
+                  raise ValueError(f'missing Edge snapshot asset: {name}')
+              with path.open('rb') as stream:
+                  actual = hashlib.file_digest(stream, 'sha256').hexdigest()
+              if listed.get(name) != actual:
+                  raise ValueError(f'Edge snapshot asset differs from SHA256SUMS: {name}')
+              expected[name] = actual
+          edgelib.verify_single_attestation(
+              json.loads((download / 'attestation.json').read_text()),
+              expected,
+              source_ref='refs/heads/main',
+          )
+          PY
           export GNUPGHOME="$RUNNER_TEMP/edge-gnupg"
           mkdir -m 0700 "$GNUPGHOME"
           gpg --batch --import keys/RPM-GPG-KEY-aurora
@@ -66,9 +93,11 @@ jobs:
           PY
           repository="out/edge-snapshot/$FEDORA_RELEASE/edge/aarch64"
           gpg --batch --verify "$repository/repodata/repomd.xml.asc" "$repository/repodata/repomd.xml"
-          jq -e --arg tag "$EDGE_SNAPSHOT" --argjson release "$FEDORA_RELEASE" \
-            '.channel == "edge" and .fedora == $release and .dry_run != true
-             and (.asset_base | endswith("/" + $tag))' "$repository/manifest.json"
+          jq -e --arg tag "$EDGE_SNAPSHOT" --arg repo "$GITHUB_REPOSITORY" \
+            --arg fpr "$(cat keys/fingerprint.txt)" --argjson release "$FEDORA_RELEASE" \
+            '.channel == "edge" and .fedora == $release and .dry_run != true and .signing_key == $fpr
+             and .asset_base == ("https://github.com/" + $repo + "/releases/download/" + $tag)' \
+            "$repository/manifest.json"
           cp "$download/edge-sources.json" out/edge-snapshot/edge-sources.json
           {
             echo "AURORA_EDGE_SNAPSHOT=$EDGE_SNAPSHOT"

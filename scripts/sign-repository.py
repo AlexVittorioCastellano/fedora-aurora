@@ -19,6 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 import edgelib  # noqa: E402
 import fedoralib
+import rpmtrust  # noqa: E402
 
 
 def run(*args, **kwargs):
@@ -167,21 +168,21 @@ def main():
         fingerprints = [line.split(":")[9] for line in listing.splitlines() if line.startswith("fpr:")]
         if expected not in fingerprints:
             raise ValueError("signing key differs from the committed public key")
-        run("rpmkeys", "--import", str(public_key))
+        rpmdb = home / "rpmdb"
+        rpmdb.mkdir(mode=0o700)
+        rpmtrust.init_trust_db(rpmdb, public_key, expected, run=run, check_output=subprocess.check_output)
         manifest = []
         for package in packages:
             target = destination / asset_name(package.name)
             shutil.copyfile(package, target)
             if args.presigned_rpms:
-                verified = subprocess.check_output(["rpmkeys", "--checksig", str(target)], text=True)
-                if "digests signatures OK" not in verified:
-                    raise ValueError(f"RPM lacks a valid signature: {target.name}")
+                rpmtrust.verify_rpm_signature(target, rpmdb, expected, check_output=subprocess.check_output)
             else:
                 run("rpmsign", "--define", f"_gpg_path {home}",
                     "--define", f"_openpgp_sign_id {expected}",
                     "--define", f"_gpg_sign_cmd_extra_args --batch --pinentry-mode loopback --passphrase-file {passfile}",
                     "--addsign", str(target))
-                run("rpmkeys", "--checksig", str(target))
+                rpmtrust.verify_rpm_signature(target, rpmdb, expected, check_output=subprocess.check_output)
             with target.open("rb") as stream:
                 digest = hashlib.file_digest(stream, "sha256").hexdigest()
             manifest.append({"filename": target.name, "sha256": digest, "bytes": target.stat().st_size})
