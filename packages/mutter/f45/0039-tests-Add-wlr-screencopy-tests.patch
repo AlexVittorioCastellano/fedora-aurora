@@ -19,7 +19,6 @@ captures pixel by pixel:
   fail; turning it back on restores both
 - with allow-screen-capture off a new client is not offered the global
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  src/tests/meson.build                       |  11 +
  src/tests/wayland-screencopy-tests.c        | 201 +++++++

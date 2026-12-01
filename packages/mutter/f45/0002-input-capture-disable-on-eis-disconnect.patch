@@ -13,7 +13,6 @@ capture and emits Deactivated while the session is active. An already
 closed session has already performed this cleanup.
 
 Signed-off-by: Ryan Murray <ryan@aurorasilicon.org>
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
 --- a/src/backends/meta-input-capture-session.c
 +++ b/src/backends/meta-input-capture-session.c

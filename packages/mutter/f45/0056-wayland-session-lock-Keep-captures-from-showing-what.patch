@@ -22,7 +22,6 @@ getting at the screen contents went around it:
   of lock surfaces and their subsurfaces damage the whole output.
 - The foreign toplevel list is frozen while locked.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  src/compositor/meta-window-actor-private.h |  2 +
  src/compositor/meta-window-actor.c         | 54 ++++++++++++++++++++-

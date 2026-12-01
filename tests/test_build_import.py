@@ -6,6 +6,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location('build_import', ROOT / 'scripts/import-rpm-build.py')
@@ -63,6 +64,33 @@ class BuildImportTests(unittest.TestCase):
         self.commit('merge follow-up')
         self.assertEqual(self.run_import(), 1)
         self.assertEqual(len(list((self.root / 'output').rglob('*.rpm'))), 2)
+
+    def test_testing_import_records_verified_invocation_for_every_rpm(self):
+        self.metadata['id'] = 42
+        provenance = module.rpm_provenance
+        uri = 'https://github.com/aurora-silicon/fedora-aurora/actions/runs/42/attempts/2'
+        with patch.object(provenance, 'attests', return_value=True), \
+                patch.object(provenance, 'gcp_build_invocations', return_value={uri: 73}), \
+                patch.object(provenance, 'verify_rpm', return_value=uri) as verify:
+            module.import_build(self.repo, self.metadata, self.artifacts, self.root / 'output',
+                                'aurora-silicon/fedora-aurora', verify_provenance=True)
+        self.assertEqual(verify.call_count, 2)
+        receipt = json.loads((self.root / 'output/manifests/example.json').read_text())
+        evidence = receipt['gcp_provenance']
+        self.assertEqual(evidence['source_sha'], self.metadata['head_sha'])
+        self.assertEqual(evidence['run_id'], 42)
+        self.assertEqual(evidence['rpms'], {
+            item['filename']: {'sha256': item['sha256'], 'invocation_uri': uri, 'job_id': 73}
+            for item in receipt['artifacts']})
+
+    def test_testing_import_ignores_provenance_from_the_build_receipt(self):
+        receipt = next(self.artifacts.rglob('manifests/example.json'))
+        data = json.loads(receipt.read_text())
+        receipt.write_text(json.dumps({**data, 'gcp_provenance': {'schema': 1}}))
+        module.import_build(self.repo, self.metadata, self.artifacts, self.root / 'output',
+                            'aurora-silicon/fedora-aurora', verify_provenance=True)
+        published = json.loads((self.root / 'output/manifests/example.json').read_text())
+        self.assertNotIn('gcp_provenance', published)
 
     def test_nosource_recipe_is_imported_as_source_not_installable_binary(self):
         source = next(self.artifacts.rglob('*.src.rpm'))

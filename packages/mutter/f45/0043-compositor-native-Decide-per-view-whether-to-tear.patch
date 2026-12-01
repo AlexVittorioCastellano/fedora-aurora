@@ -15,7 +15,6 @@ Views without a KMS CRTC (virtual monitors) have no page flip to tear;
 there tearing only stops the frame clock from pacing to the refresh
 cycle.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  src/compositor/meta-compositor-native.c      |   3 +
  src/compositor/meta-compositor-view-native.c | 105 +++++++++++++++++++

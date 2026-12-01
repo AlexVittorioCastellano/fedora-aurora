@@ -9,7 +9,6 @@ finalized while the zwlr_layer_surface_v1 resource is still alive, and
 requests on it would reach freed memory. Destroy the resource with the
 role, as xdg_toplevel does.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  src/wayland/meta-wayland-layer-shell.c | 3 ++-
  1 file changed, 2 insertions(+), 1 deletion(-)

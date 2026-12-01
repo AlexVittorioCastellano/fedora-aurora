@@ -11,7 +11,6 @@ tearing object is destroyed; "always" and "fullscreen-only" both tear
 the fullscreen surface. A second tearing object for the same surface is
 the tearing_control_exists protocol error.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  src/tests/meson.build                         |  11 +
  src/tests/wayland-tearing-control-tests.c     | 211 ++++++++++++++++

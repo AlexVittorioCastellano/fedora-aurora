@@ -10,7 +10,6 @@ when the surface maps, so the acked configuration is applied instead of
 taking the "committed initial non-empty content without acknowledging
 configuration" path.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  src/wayland/meta-wayland-layer-shell.c | 23 ++++++++++++++++++++++-
  1 file changed, 22 insertions(+), 1 deletion(-)

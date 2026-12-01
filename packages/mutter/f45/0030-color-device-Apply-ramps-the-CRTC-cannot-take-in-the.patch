@@ -24,7 +24,6 @@ their replacements take the ramp when they are created. The
 gamma-control ramp size is now offered on every active monitor without
 a gamma LUT, and night light is reported as supported on every CRTC.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  src/backends/meta-color-device.c             | 260 ++++++++++++++++---
  src/backends/meta-color-device.h             |   9 +-

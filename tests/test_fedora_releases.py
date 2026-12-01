@@ -77,6 +77,10 @@ def manifest_fixture(signer, fedora=44):
         def check_output(command, **kwargs):
             if command[0] == 'rpm':
                 return f'1.fc{fedora}'
+            if command[0] == 'rpmkeys' and '--list' in command:
+                return f'{fingerprint.lower()} Aurora fixture public key\n'
+            if command[0] == 'rpmkeys' and '--checksig' in command:
+                return f'    Header OpenPGP V4 EdDSA/SHA512 signature, key fingerprint: {fingerprint.lower()}: OK\n'
             return 'fpr:::::::::' + fingerprint + ':\n'
 
         def run(*command, **kwargs):
@@ -239,7 +243,7 @@ class ReleaseTests(unittest.TestCase):
         site = module('channel-site')
         state = updatelib.empty_channels('aurora-silicon/fedora-aurora')
         for key, tag in [('testing', 'testing-old.1'), ('stable', 'testing-old.1'), ('45/testing', 'testing-f45-old.1'),
-                         ('edge', 'edge-20261121.1')]:
+                         ('edge', 'edge-20261121.1'), ('45/edge', 'edge-f45-20261121.1')]:
             state = updatelib.record_channel(state, key, {'tag': tag})
         for fedora in (44, 45):
             with self.subTest(fedora=fedora), tempfile.TemporaryDirectory() as temporary:
