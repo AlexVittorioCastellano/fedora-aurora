@@ -1,4 +1,6 @@
 """The Edge package feed, Edge snapshots and Edge images (aurora-distributions docs/edge-train.md)."""
+from contextlib import contextmanager
+from copy import deepcopy
 import hashlib
 import io
 import importlib.util
@@ -426,7 +428,7 @@ class EdgeBaseProvenanceTests(unittest.TestCase):
         self.current_commit = self.git('rev-parse', 'HEAD')
         # These fixtures isolate recipe/architecture/job checks. The archive and
         # cryptographic-output boundary is exercised separately below.
-        self.producer_patch = patch.object(base_verifier, 'receipt_producer', return_value=1)
+        self.producer_patch = patch.object(base_verifier, 'receipt_producer_attempts', return_value=(1,))
         self.producer_patch.start()
         self.addCleanup(self.producer_patch.stop)
 
@@ -600,7 +602,7 @@ class EdgeBaseProvenanceTests(unittest.TestCase):
         prior_pkgs = {p['filename']: p['sha256'] for p in prior_manifest['packages']}
         # Self-hosted runner group -> REJECTED.
         with tempfile.TemporaryDirectory() as scratch:
-            with self.assertRaisesRegex(ValueError, 'lack verified hosted rpms.yml producer jobs'):
+            with self.assertRaisesRegex(ValueError, 'lack verified rpms.yml producer jobs'):
                 base_verifier.verify_index(
                     manifest, builds, checksums, checksums.keys(),
                     prior=lambda ref: (prior_pkgs, prior_builds),
@@ -613,7 +615,7 @@ class EdgeBaseProvenanceTests(unittest.TestCase):
                 )
         # Missing carried firefox heavy job -> REJECTED.
         with tempfile.TemporaryDirectory() as scratch:
-            with self.assertRaisesRegex(ValueError, 'lack verified hosted rpms.yml producer jobs: firefox'):
+            with self.assertRaisesRegex(ValueError, 'lack verified rpms.yml producer jobs: firefox'):
                 base_verifier.verify_index(
                     manifest, builds, checksums, checksums.keys(),
                     prior=lambda ref: (prior_pkgs, prior_builds),
@@ -645,96 +647,206 @@ class EdgeBaseProvenanceTests(unittest.TestCase):
                     candidate, receipts, publication, Path(scratch), fedora=44,
                     repository='aurora-silicon/fedora-aurora', root=self.repo, api=self.make_api(44))
 
-        with patch.object(base_verifier, 'receipt_producer', return_value=1) as producer:
+        with patch.object(base_verifier, 'receipt_producer_attempts', return_value=(1,)) as producer:
             verify(builds)
             self.assertEqual({(call.args[0]['package'], call.args[2]['id']) for call in producer.call_args_list},
                              {('kernel-aurora', 46481783702), ('firefox', 45517381743)})
-            with self.assertRaisesRegex(ValueError, 'lack verified hosted rpms.yml producer jobs: firefox'):
+            with self.assertRaisesRegex(ValueError, 'lack verified rpms.yml producer jobs: firefox'):
                 verify({**builds, 'builds': direct['builds']})
         # A present recipe still cannot substitute for a verified artifact.
-        with patch.object(base_verifier, 'receipt_producer', side_effect=lambda receipt, *args:
-                          None if receipt['package'] == 'firefox' else 1):
-            with self.assertRaisesRegex(ValueError, 'lack verified hosted rpms.yml producer jobs: firefox'):
+        with patch.object(base_verifier, 'receipt_producer_attempts', side_effect=lambda receipt, *args:
+                          () if receipt['package'] == 'firefox' else (1,)):
+            with self.assertRaisesRegex(ValueError, 'lack verified rpms.yml producer jobs: firefox'):
                 verify(builds)
 
-    def test_unsigned_receipt_is_bound_to_archive_and_exact_attested_attempt(self):
-        self.producer_patch.stop()
-        real_run, real_output = subprocess.run, subprocess.check_output
+    @contextmanager
+    def unsigned_producer(self, builds, name, *, gcp=False):
         repo = 'aurora-silicon/fedora-aurora'
-        _, _, _, direct, _, _, prior = self.build_fixture(44)
-        # Exercise both a direct package and the origin of a carried package.
-        for builds, name in ((direct, 'kernel-aurora'), (prior, 'firefox')):
-            run = builds['builds'][0]
-            receipt = next(row for row in builds['receipts'] if row['package'] == name)
-            payloads = {}
-            for row in receipt['artifacts']:
-                data = ('original-' + row['filename']).encode()
-                payloads[row['filename']] = data
-                row.update(sha256=hashlib.sha256(data).hexdigest(), bytes=len(data))
+        run = builds['builds'][0]
+        route = f'repos/{repo}/actions/runs/{run["id"]}'
+        uri = f'https://github.com/{repo}/actions/runs/{run["id"]}/attempts/1'
+        original = deepcopy(next(row for row in builds['receipts'] if row['package'] == name))
+        payloads = {}
+        for row in original['artifacts']:
+            content = ('original-' + row['filename']).encode()
+            payloads[row['filename']] = content
+            row.update(sha256=hashlib.sha256(content).hexdigest(), bytes=len(content))
+        receipt = deepcopy(original)
+        subjects = {row['filename']: row['sha256'] for row in original['artifacts']}
+        proof = make_attestation(subjects, runner_env='self-hosted' if gcp else 'github-hosted')
+        cert = proof['verificationResult']['signature']['certificate']
+        cert.update(sourceRepositoryURI=f'https://github.com/{repo}', sourceRepositoryDigest=run['head_sha'],
+                    buildSignerDigest=run['head_sha'], runInvocationURI=uri)
+        api_fixture = self.make_api(44)
+        attempt = api_fixture(f'{route}/attempts/1')
+        attempt.update(status='completed', head_branch='main', workflow_id=388336729)
+        live_run = dict(attempt)
+        jobs = api_fixture(f'{route}/attempts/1/jobs?per_page=100')[0]['jobs']
+        if gcp:
+            # Testing publishes the run ID and SHA. A later rerun can change
+            # the latest attempt while the signed receipt still points to 1.
+            run.pop('run_attempt')
+            live_run['run_attempt'] = 2
+            jobs = [{'name': f'F44 candidate ({name})', 'id': 12345, 'run_id': run['id'], 'run_attempt': 1,
+                     'status': 'completed', 'conclusion': 'success',
+                     'runner_group_name': 'aurora-gcp-arm64', 'labels': ['aurora-gcp-arm64']}]
+            receipt['gcp_provenance'] = {
+                'schema': 1, 'run_id': run['id'], 'source_sha': run['head_sha'],
+                'rpms': {file: {'sha256': sha, 'invocation_uri': uri, 'job_id': 12345}
+                         for file, sha in subjects.items()},
+            }
+
+        fixture = SimpleNamespace(receipt=receipt, original=original, payloads=payloads, cert=cert,
+                                  subjects=proof['verificationResult']['statement']['subject'],
+                                  run=live_run, attempt=attempt, jobs=jobs, digest=None, queries=[])
+        archive = None
+
+        def api(endpoint, paginate=False):
+            nonlocal archive
+            fixture.queries.append(endpoint)
+            if endpoint == route:
+                return live_run
+            if endpoint == f'{route}/attempts/1':
+                return attempt
+            if endpoint == f'{route}/attempts/1/jobs?per_page=100':
+                self.assertTrue(paginate)
+                return [{'jobs': []}, {'jobs': jobs}]
+            self.assertEqual(endpoint, f'{route}/artifacts?per_page=100')
+            self.assertTrue(paginate)
             data = io.BytesIO()
             with zipfile.ZipFile(data, 'w') as bundle:
-                bundle.writestr(f'out/manifests/{name}.json', json.dumps(receipt))
+                bundle.writestr(f'out/manifests/{name}.json', json.dumps(original))
                 for filename, content in payloads.items():
                     bundle.writestr('out/rpms/' + filename, content)
             archive = data.getvalue()
-            artifact = {'id': 123, 'name': fedoralib.artifact(name, 44), 'expired': False,
-                        'digest': 'sha256:' + hashlib.sha256(archive).hexdigest(),
-                        'workflow_run': {'id': run['id'], 'head_sha': run['head_sha']}}
-            proof = make_attestation({x['filename']: x['sha256'] for x in receipt['artifacts']})
-            cert = proof['verificationResult']['signature']['certificate']
-            cert.update(sourceRepositoryURI=f'https://github.com/{repo}', sourceRepositoryDigest=run['head_sha'],
-                        runInvocationURI=f'https://github.com/{repo}/actions/runs/{run["id"]}/attempts/1')
-            queried = []
-            api_fixture = self.make_api(44)
+            return [{'artifacts': [{'id': 123, 'name': fedoralib.artifact(name, 44), 'expired': False,
+                                    'digest': fixture.digest or 'sha256:' + hashlib.sha256(archive).hexdigest(),
+                                    'workflow_run': {'id': run['id'], 'head_sha': run['head_sha']}}]}]
 
-            def api(route, **kwargs):
-                queried.append(route)
-                if '/artifacts?' in route:
-                    return [{'artifacts': [artifact]}]
-                return api_fixture(route, **kwargs)
+        real_run, real_output = subprocess.run, subprocess.check_output
 
-            def command(argv, **kwargs):
-                if argv[:2] == ['gh', 'api']:
-                    kwargs['stdout'].write(archive)
-                    return subprocess.CompletedProcess(argv, 0)
-                return real_run(argv, **kwargs)
+        def command(argv, **kwargs):
+            if argv[:2] == ['gh', 'api']:
+                self.assertEqual(argv[2], f'repos/{repo}/actions/artifacts/123/zip')
+                kwargs['stdout'].write(archive)
+                return subprocess.CompletedProcess(argv, 0)
+            return real_run(argv, **kwargs)
 
-            def verified(argv, **kwargs):
-                if argv[:3] == ['gh', 'attestation', 'verify']:
-                    anchor = Path(argv[3])
-                    self.assertEqual(hashlib.sha256(anchor.read_bytes()).hexdigest(),
-                                     next(row['sha256'] for row in receipt['artifacts'] if row['filename'] == anchor.name))
-                    self.assertIn('--deny-self-hosted-runners', argv)
-                    self.assertEqual(argv[argv.index('--source-digest') + 1], run['head_sha'])
-                    return json.dumps([proof]).encode()
+        def verified(argv, **kwargs):
+            if argv[:3] != ['gh', 'attestation', 'verify']:
                 return real_output(argv, **kwargs)
+            anchor = Path(argv[3])
+            self.assertEqual(hashlib.sha256(anchor.read_bytes()).hexdigest(), subjects[anchor.name])
+            self.assertEqual(argv[argv.index('--repo') + 1], repo)
+            self.assertEqual(argv[argv.index('--signer-workflow') + 1], f'{repo}/.github/workflows/rpms.yml')
+            self.assertEqual(argv[argv.index('--source-digest') + 1], run['head_sha'])
+            if gcp:
+                self.assertEqual(argv[argv.index('--source-ref') + 1], 'refs/heads/main')
+                self.assertEqual(argv[argv.index('--signer-digest') + 1], run['head_sha'])
+                self.assertNotIn('--deny-self-hosted-runners', argv)
+            else:
+                self.assertIn('--deny-self-hosted-runners', argv)
+            return json.dumps([proof]).encode()
 
-            def check(selected):
-                base_verifier.verify_snapshot_producer(
-                    builds, [selected], self.current_commit, self.root / 'extracted', fedora=44,
-                    repository=repo, root=self.repo, api=api)
+        def check(selected=receipt, *others):
+            base_verifier.verify_snapshot_producer(
+                builds, [selected, *others], self.current_commit, self.root / 'extracted', fedora=44,
+                repository=repo, root=self.repo, api=api)
 
-            with self.subTest(package=name), patch.object(subprocess, 'run', side_effect=command), \
-                    patch.object(subprocess, 'check_output', side_effect=verified):
-                check(receipt)
-                self.assertTrue(any('/attempts/1/jobs?' in route for route in queried))
-                # Identical name, size, recipe and hosted job, different unsigned bytes.
-                different = json.loads(json.dumps(receipt))
+        fixture.check = check
+        with patch.object(subprocess, 'run', side_effect=command), \
+                patch.object(subprocess, 'check_output', side_effect=verified):
+            yield fixture
+
+    def test_unsigned_receipt_is_bound_to_archive_and_exact_attested_attempt(self):
+        self.producer_patch.stop()
+        _, _, _, direct, _, _, prior = self.build_fixture(44)
+        for builds, name in ((direct, 'kernel-aurora'), (prior, 'firefox')):
+            with self.subTest(package=name), self.unsigned_producer(builds, name) as f:
+                f.check()
+                self.assertTrue(any('/attempts/1/jobs?' in route for route in f.queries))
+                different = deepcopy(f.receipt)
                 different['artifacts'][0]['sha256'] = 'e' * 64
-                with self.assertRaisesRegex(ValueError, 'lack verified hosted'):
-                    check(different)
-                cert['runInvocationURI'] = cert['runInvocationURI'].replace('/attempts/1', '/attempts/2')
-                with self.assertRaisesRegex(ValueError, 'lack verified hosted'):
-                    check(receipt)
-                cert['runInvocationURI'] = cert['runInvocationURI'].replace('/attempts/2', '/attempts/1')
-                # A proof for just one file cannot authenticate a whole receipt.
-                removed = proof['verificationResult']['statement']['subject'].pop()
-                with self.assertRaisesRegex(ValueError, 'lack verified hosted'):
-                    check(receipt)
-                proof['verificationResult']['statement']['subject'].append(removed)
-                artifact['digest'] = 'sha256:' + '0' * 64
+                with self.assertRaisesRegex(ValueError, 'lack verified'):
+                    f.check(different)
+                with patch.dict(f.cert, runInvocationURI=f.cert['runInvocationURI'][:-1] + '2'):
+                    with self.assertRaisesRegex(ValueError, 'lack verified'):
+                        f.check()
+                f.subjects.pop()
+                with self.assertRaisesRegex(ValueError, 'lack verified'):
+                    f.check()
+                f.digest = 'sha256:' + '0' * 64
                 with self.assertRaisesRegex(ValueError, 'artifact digest differs'):
-                    check(receipt)
+                    f.check()
+
+    def test_gcp_main_receipt_uses_the_original_zip_and_exact_attempt_jobs(self):
+        self.producer_patch.stop()
+        _, _, _, direct, _, _, _ = self.build_fixture(44)
+        with self.unsigned_producer(direct, 'mesa-aurora', gcp=True) as f:
+            f.check()
+            self.assertTrue(any('/attempts/1/jobs?' in route for route in f.queries))
+            evidence = f.receipt['gcp_provenance']
+            records = evidence['rpms']
+            first, last = records
+            for field, obj, change in (
+                ('branch', f.run, {'head_branch': 'wip/qualification'}),
+                ('live workflow', f.run, {'workflow_id': 18}),
+                ('live conclusion', f.run, {'conclusion': 'failure'}),
+                ('attempt branch', f.attempt, {'head_branch': 'wip/qualification'}),
+                ('attempt identity', f.attempt, {'run_attempt': 2}),
+                ('attempt source', f.attempt, {'head_sha': '0' * 40}),
+                ('restricted group', f.jobs[0], {'runner_group_name': 'Default'}),
+                ('job attempt', f.jobs[0], {'run_attempt': 2}),
+                ('job run', f.jobs[0], {'run_id': 34}),
+                ('job package', f.jobs[0], {'name': 'F44 candidate (aura)'}),
+                ('certificate ref', f.cert, {'sourceRepositoryRef': 'refs/heads/wip/qualification'}),
+                ('certificate signer', f.cert, {'buildSignerDigest': '0' * 40}),
+                ('certificate source', f.cert, {'sourceRepositoryDigest': '0' * 40}),
+                ('certificate runner', f.cert, {'runnerEnvironment': 'github-hosted'}),
+                ('evidence run', evidence, {'run_id': 34}),
+                ('evidence source', evidence, {'source_sha': '0' * 40}),
+                ('evidence job', records[last], {'job_id': 12346}),
+                ('evidence digest', records[last], {'sha256': '0' * 64}),
+                ('evidence invocation', records[last], {'invocation_uri': f.cert['runInvocationURI'][:-1] + '2'}),
+                ('missing source evidence', evidence, {'rpms': {first: records[first]}}),
+                ('builder evidence in ZIP', f.original, {'gcp_provenance': evidence}),
+                ('other added field', f.receipt, {'unrecorded': True}),
+                ('changed original field type', f.receipt, {'schema': True}),
+            ):
+                with self.subTest(field=field), patch.dict(obj, change):
+                    with self.assertRaisesRegex(ValueError, 'lack verified|failed exact-attempt'):
+                        f.check()
+            # Matching records and a job from attempt 2 cannot vouch for an
+            # attempt 1 statement, even if the wrong job appears in the listing.
+            other_uri = f.cert['runInvocationURI'][:-1] + '2'
+            with patch.dict(f.jobs[0], run_attempt=2), patch.dict(records[first], invocation_uri=other_uri), \
+                    patch.dict(records[last], invocation_uri=other_uri):
+                with self.assertRaisesRegex(ValueError, 'lack verified'):
+                    f.check()
+            f.subjects.append(f.subjects[0])
+            with self.assertRaisesRegex(ValueError, 'lack verified'):
+                f.check()
+            f.subjects.pop()
+            f.subjects.pop()
+            with self.assertRaisesRegex(ValueError, 'lack verified'):
+                f.check()
+            del f.payloads[last]
+            with self.assertRaisesRegex(ValueError, 'original RPM inventory differs'):
+                f.check()
+
+    def test_hosted_and_gcp_packages_share_the_exact_attempt_job_listing(self):
+        _, _, _, direct, _, _, _ = self.build_fixture(44)
+        hosted = next(row for row in direct['receipts'] if row['package'] == 'aurora-flatpak-gl')
+        with self.unsigned_producer(direct, 'mesa-aurora', gcp=True) as f:
+            hosted_job = {'name': 'rpm (44, aurora-flatpak-gl)', 'conclusion': 'success',
+                          'runner_group_name': 'GitHub Actions', 'labels': ['ubuntu-24.04-arm']}
+            f.jobs.append(hosted_job)
+            f.check(f.receipt, hosted)
+            self.assertEqual(sum('/attempts/1/jobs?' in route for route in f.queries), 1)
+            # A hosted job cannot substitute for a failed GCP evidence check.
+            f.jobs[0] = dict(hosted_job, name='rpm (44, mesa-aurora)')
+            with self.assertRaisesRegex(ValueError, 'lack verified rpms.yml producer jobs: mesa-aurora'):
+                f.check(f.receipt, hosted)
 
     def test_manifest_asset_base_is_bound_to_requested_current_and_predecessor_tags(self):
         tag, prior_tag, manifest, builds, checksums, prior_manifest, prior_builds = self.build_fixture(44, carried=())

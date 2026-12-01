@@ -17,6 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
 import edgelib  # noqa: E402
 import fedoralib  # noqa: E402
+import rpm_provenance  # noqa: E402
 import updatelib as lib  # noqa: E402
 
 X86_BUILDER = '# aurora-builder: x86_64'
@@ -185,15 +186,19 @@ def expected_builder_jobs(name, fedora, arch, heavy):
     return names, 'ubuntu-24.04-arm'
 
 
-def attested_attempt(proof, receipt, repository, run):
+def attested_attempts(proof, receipt, repository, run):
     """Bind the complete unsigned package inventory to one GitHub-issued run attempt."""
     expected = {item['filename']: item['sha256'] for item in receipt['artifacts']}
     prefix = f'https://github.com/{repository}/actions/runs/{run["id"]}/attempts/'
+    gcp = 'gcp_provenance' in receipt
     for entry in proof:
         result = entry.get('verificationResult') or {}
         cert = (result.get('signature') or {}).get('certificate') or {}
         invocation = cert.get('runInvocationURI', '')
-        if (cert.get('runnerEnvironment') != 'github-hosted'
+        if gcp and (cert.get('sourceRepositoryRef') != 'refs/heads/main'
+                    or cert.get('buildSignerDigest') != run['head_sha']):
+            continue
+        if (cert.get('runnerEnvironment') != ('self-hosted' if gcp else 'github-hosted')
                 or cert.get('sourceRepositoryDigest') != run['head_sha']
                 or cert.get('sourceRepositoryURI') != f'https://github.com/{repository}'
                 or not invocation.startswith(prefix)):
@@ -208,11 +213,10 @@ def attested_attempt(proof, receipt, repository, run):
         names = [item.get('name') for item in subjects]
         actual = {item.get('name'): (item.get('digest') or {}).get('sha256') for item in subjects}
         if len(names) == len(set(names)) and actual == expected:
-            return attempt
-    return None
+            yield attempt
 
 
-def receipt_producer(receipt, repository, run, fedora, fetch, cache):
+def receipt_producer_attempts(receipt, repository, run, fedora, fetch, cache):
     """Verify an unsigned anchor RPM, then all receipt subjects in its signed statement.
 
     Testing RPMs have been signed since the build receipt was recorded. Fetch
@@ -226,6 +230,15 @@ def receipt_producer(receipt, repository, run, fedora, fetch, cache):
     name = receipt['package']
     wanted = {item['filename']: item for item in receipt['artifacts']}
     anchor_name = min(wanted, key=lambda filename: wanted[filename]['bytes'])
+    # Only the hosted Testing publisher adds GCP evidence. Every builder field
+    # must still match, including JSON types and the order of artifact records.
+    original_receipt = receipt.copy()
+    if 'gcp_provenance' in receipt:
+        del original_receipt['gcp_provenance']
+        flags = ['--source-ref', 'refs/heads/main', '--signer-digest', run['head_sha']]
+    else:
+        flags = ['--deny-self-hosted-runners']
+    expected_receipt = json.dumps(original_receipt, sort_keys=True)
     for artifact in cache[key]:
         workflow = artifact.get('workflow_run') or {}
         if (artifact.get('name') != fedoralib.artifact(name, fedora)
@@ -254,7 +267,7 @@ def receipt_producer(receipt, repository, run, fedora, fetch, cache):
                 if len(manifests) != 1 or manifests[0].file_size > 1024**2:
                     raise ValueError(f'{name}: ambiguous original build receipt')
                 original = json.loads(contents.read(manifests[0]))
-                if original != receipt:
+                if json.dumps(original, sort_keys=True) != expected_receipt:
                     continue
                 rpms = [item for item in files if item.filename.endswith('.rpm')]
                 if len(rpms) != len(wanted) or {Path(item.filename).name for item in rpms} != set(wanted):
@@ -269,17 +282,30 @@ def receipt_producer(receipt, repository, run, fedora, fetch, cache):
             proof = json.loads(subprocess.check_output([
                 'gh', 'attestation', 'verify', str(path), '--repo', repository,
                 '--signer-workflow', f'{repository}/.github/workflows/rpms.yml',
-                '--source-digest', run['head_sha'], '--deny-self-hosted-runners', '--format', 'json',
+                '--source-digest', run['head_sha'], *flags, '--format', 'json',
             ], timeout=90))
-            attempt = attested_attempt(proof, receipt, repository, run)
-            if attempt is not None:
-                return attempt
-    return None
+        yield from attested_attempts(proof, receipt, repository, run)
+
+
+def attempt_jobs(repository, run, attempt, fetch, cache):
+    run_id = run['id']
+    key = ('jobs', run_id, attempt)
+    if key not in cache:
+        route = f'repos/{repository}/actions/runs/{run_id}/attempts/{attempt}'
+        meta = fetch(route)
+        if (meta.get('id') != run_id or meta.get('head_sha') != run['head_sha']
+                or meta.get('run_attempt') != attempt or meta.get('conclusion') != 'success'
+                or meta.get('path') != '.github/workflows/rpms.yml'
+                or (meta.get('head_repository') or {}).get('full_name') != repository):
+            raise ValueError(f'build run {run_id}/{attempt} failed exact-attempt verification')
+        pages = fetch(f'{route}/jobs?per_page=100', paginate=True)
+        cache[key] = meta, [job for page in pages for job in page['jobs']]
+    return cache[key]
 
 
 def verify_snapshot_producer(builds, used_receipts, current_commit, scratch, fedora=45,
                              repository=None, root=ROOT, api=None, run_cache=None):
-    """Verify producing runs, ancestry, SHARED build tooling, recipe inputs, arch, and hosted builder jobs."""
+    """Verify producing runs, ancestry, SHARED build tooling, recipe inputs, arch, and exact-attempt builder jobs."""
     fedora = fedoralib.release(fedora)
     runs = validate_builds(builds, fedora)
     source_commit = builds['publishing_commit']
@@ -328,17 +354,24 @@ def verify_snapshot_producer(builds, used_receipts, current_commit, scratch, fed
             break
         run_id = run['id']
         if run_id not in cache:
-            meta = fetch(f'repos/{repository}/actions/runs/{run_id}')
-            if (not isinstance(meta, dict)
-                    or meta.get('id') != run_id
-                    or meta.get('head_sha') != run['head_sha']
-                    or meta.get('path') != '.github/workflows/rpms.yml'
-                    or meta.get('event') not in ('push', 'workflow_dispatch')
-                    or (meta.get('head_repository') or {}).get('full_name') != repository):
-                raise ValueError(f'build run {run_id} failed live producer verification')
-            cache[run_id] = meta
+            cache[run_id] = fetch(f'repos/{repository}/actions/runs/{run_id}')
+        live_run = cache[run_id]
+        if (not isinstance(live_run, dict)
+                or live_run.get('id') != run_id
+                or live_run.get('head_sha') != run['head_sha']
+                or live_run.get('path') != '.github/workflows/rpms.yml'
+                or live_run.get('event') not in ('push', 'workflow_dispatch')
+                or (live_run.get('head_repository') or {}).get('full_name') != repository):
+            raise ValueError(f'build run {run_id} failed live producer verification')
         for name in list(unmatched):
             expected_arch, is_heavy, expected_inputs, source_pin = requirements[name]
+            receipt = by_package[name]
+            gcp = 'gcp_provenance' in receipt
+            if gcp:
+                evidence = receipt['gcp_provenance']
+                if (expected_arch != 'aarch64' or live_run.get('head_branch') != 'main'
+                        or not isinstance(evidence, dict) or evidence.get('run_id') != run_id):
+                    continue
             if run['head_sha'] != source_commit:
                 recipe = f'packages/{name}'
                 if not _git(root, 'ls-tree', '--name-only', run['head_sha'], '--', recipe).stdout.strip():
@@ -347,32 +380,26 @@ def verify_snapshot_producer(builds, used_receipts, current_commit, scratch, fed
                 if (fedoralib.recipe_inputs(run_dir, name, fedora) != expected_inputs
                         or fedoralib.sources(run_dir, fedora).get(name) != source_pin):
                     continue
-            attempt = receipt_producer(by_package[name], repository, run, fedora, fetch, cache)
-            if attempt is None:
-                continue
-            job_key = ('jobs', run_id, attempt)
-            if job_key not in cache:
-                meta = fetch(f'repos/{repository}/actions/runs/{run_id}/attempts/{attempt}')
-                if (meta.get('id') != run_id or meta.get('head_sha') != run['head_sha']
-                        or meta.get('run_attempt') != attempt or meta.get('conclusion') != 'success'
-                        or meta.get('path') != '.github/workflows/rpms.yml'
-                        or (meta.get('head_repository') or {}).get('full_name') != repository):
-                    raise ValueError(f'build run {run_id}/{attempt} failed exact-attempt verification')
-                pages = fetch(f'repos/{repository}/actions/runs/{run_id}/attempts/{attempt}/jobs?per_page=100',
-                              paginate=True)
-                jobs = {}
-                for page in pages or ():
-                    for job in page.get('jobs') or ():
-                        if (job.get('conclusion') == 'success'
-                                and job.get('runner_group_name') == 'GitHub Actions'):
-                            jobs.setdefault(job['name'], set()).update(job.get('labels') or ())
-                cache[job_key] = jobs
-            job_names, label = expected_builder_jobs(name, fedora, expected_arch, is_heavy)
-            if any(label in cache[job_key].get(job_name, ()) for job_name in job_names):
-                unmatched.remove(name)
+            for attempt in receipt_producer_attempts(receipt, repository, run, fedora, fetch, cache):
+                meta, jobs = attempt_jobs(repository, run, attempt, fetch, cache)
+                if gcp:
+                    if any(meta.get(key) != live_run.get(key) for key in ('head_branch', 'workflow_id', 'event')):
+                        continue
+                    eligible = rpm_provenance.verified_gcp_receipt(
+                        receipt, live_run, repository, fedora,
+                        jobs=(job for job in jobs if job.get('run_attempt') == attempt),
+                    )
+                else:
+                    job_names, label = expected_builder_jobs(name, fedora, expected_arch, is_heavy)
+                    eligible = any(job.get('conclusion') == 'success' and job.get('name') in job_names
+                                   and job.get('runner_group_name') == 'GitHub Actions'
+                                   and label in (job.get('labels') or ()) for job in jobs)
+                if eligible:
+                    unmatched.remove(name)
+                    break
     if unmatched:
         raise ValueError(
-            f'Fedora {fedora} packages lack verified hosted rpms.yml producer jobs: '
+            f'Fedora {fedora} packages lack verified rpms.yml producer jobs: '
             + ', '.join(sorted(unmatched))
         )
 
