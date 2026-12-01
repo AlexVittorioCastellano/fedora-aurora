@@ -1,6 +1,6 @@
 Name: plymouth-theme-aurora
 Version: 1
-Release: 9%{?dist}
+Release: 10%{?dist}
 Summary: Aurora boot splash: the bootloader's logo, kept in place, with the distribution's branding
 # The spinner, password entry and watermark images come from the distribution's
 # spinner theme (ImageDir); this package adds the script and aura's logos.
@@ -134,6 +134,9 @@ fi
 %{_prefix}/lib/dracut/modules.d/96aurora-plymouth
 
 %changelog
+* Mon Nov 30 2026 Ryan Murray <ryan@aurorasilicon.org> - 1-10
+- Clear password bullets when Plymouth returns to the normal splash.
+
 * Fri Nov 20 2026 Ryan Murray <ryan@aurorasilicon.org> - 1-9
 - Report a failed initramfs rebuild instead of discarding its output and
   status.
