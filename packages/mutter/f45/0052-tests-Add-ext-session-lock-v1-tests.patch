@@ -20,7 +20,6 @@ protocol errors.
 
 MUTTER_SESSION_LOCK_DUMP_DIR saves the read back frames as PNGs.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  src/tests/meson.build                         |  11 +
  src/tests/wayland-session-lock-tests.c        | 906 ++++++++++++++++++

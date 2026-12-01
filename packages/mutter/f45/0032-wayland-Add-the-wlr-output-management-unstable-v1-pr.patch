@@ -10,7 +10,6 @@ shipped as a private protocol like wlr-layer-shell.
 
 Nothing implements it yet.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  src/meson.build                               |   1 +
  .../wlr-output-management-unstable-v1.xml     | 611 ++++++++++++++++++
