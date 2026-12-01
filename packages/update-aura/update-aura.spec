@@ -97,7 +97,7 @@ fi
 %postun
 %systemd_postun aurora-stage2-commit.service aurora-stage2-guard.timer aurora-kernel-install-repair.service
 
-%triggerpostun -- update-aura < 20261124-2
+%triggerpostun -- update-aura < 20261124-3
 /usr/bin/systemctl --no-reload preset aurora-kernel-install-repair.service || :
 
 # A kernel added while an older updater refused it has no boot entry yet. The
