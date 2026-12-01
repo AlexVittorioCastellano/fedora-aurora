@@ -1,6 +1,6 @@
 Name: update-aura
 Version: 20261124
-Release: 2%{?dist}.aurora
+Release: 3%{?dist}.aurora
 Summary: Transactional Aurora Stage 2 updates with retained-kernel DTB checks
 License: MIT
 URL: https://github.com/aurora-silicon/fedora-aurora
@@ -97,7 +97,7 @@ fi
 %postun
 %systemd_postun aurora-stage2-commit.service aurora-stage2-guard.timer aurora-kernel-install-repair.service
 
-%triggerpostun -- update-aura < 20261124-2
+%triggerpostun -- update-aura < 20261124-3
 /usr/bin/systemctl --no-reload preset aurora-kernel-install-repair.service || :
 
 # A kernel added while an older updater refused it has no boot entry yet. The
@@ -159,6 +159,12 @@ AURORA_RPM_TRANSACTION_PID=$PPID %{_sbindir}/update-aura --transaction-begin || 
 %config(noreplace) %{_sysconfdir}/sysconfig/update-m1n1
 
 %changelog
+* Tue Dec 01 2026 Satya Benson <satya@benson.earth> - 20261124-3
+- Order post-tag aura Stage 2 builds of the same release by their commit
+  count since the release tag (<VERSION>-<N>-g<commit>) so older builds of
+  the same release are refused as downgrades unless --allow-downgrade is
+  passed.
+
 * Tue Nov 24 2026 Dj <43033058+DjDeveloperr@users.noreply.github.com> - 20261124-2
 - Run kernel-install-repair after the transaction, not inside it. In
   %%posttrans it queried rpm while dnf still held the database lock, so its

@@ -1498,15 +1498,46 @@ class Stage1PathTests(unittest.TestCase):
             self.hook()
 
     def test_aura_release_order(self):
-        order = ['1.0.0b4', '1.0.0b12-gea20cedb', '1.0.0b13', '1.0.0b13.1-g5dcf62d0', '1.0.0b14-dirty',
-                 '1.0.0', '1.0.1b1', 'aura v1.1.0']
+        order = ['1.0.0b4', '1.0.0b12-gea20cedb', '1.0.0b13', '1.0.0b13-10-g5a244b5b',
+                 '1.0.0b13-515-gc0af820e', '1.0.0b13.1-g5dcf62d0', '1.0.0b13.1-3-g12345678',
+                 '1.0.0b14-dirty', '1.0.0', '1.0.1b1', 'aura v1.1.0']
         releases = [bootchain.aura_release(version) for version in order]
         self.assertEqual(releases, sorted(releases))
         self.assertEqual(len(set(releases)), len(releases))
         self.assertEqual(bootchain.aura_release('1.0.0b13-gc0a50c00'), bootchain.aura_release('1.0.0b13-g3c491419'))
         for other in ('v1.4.21', '1.5.0', 'unknown', ''):
             self.assertIsNone(bootchain.aura_release(other), other)
-        self.assertEqual(bootchain.aura_release('1.5.0', aura=True), (1, 5, 0, 1, 0, 0))
+        self.assertEqual(bootchain.aura_release('1.5.0', aura=True), (1, 5, 0, 1, 0, 0, 0))
+
+    def test_same_release_older_commit_count_is_a_downgrade(self):
+        for running, packaged in (('1.0.0b17-515-gc0af820e', '1.0.0b17-10-g5a244b5b'),
+                                  ('1.0.0b17-515-gc0af820e', '1.0.0b17'),
+                                  ('1.0.0b18-10-g5a244b5b', '1.0.0b17-gdeadbeef')):
+            with self.subTest(running=running, packaged=packaged):
+                self.setUp()
+                self.setup()
+                self.loaded(self.target.read_bytes())
+                self.running(running)
+                self.put('/usr/lib64/m1n1/m1n1.bin', f'AURA##aura_ver##{packaged}\0'.encode())
+                self.assert_kept(self.esp(), f'older than the running Stage 2 {running}')
+
+    def test_same_release_newer_commit_count_is_armed(self):
+        self.setup()
+        self.loaded(self.target.read_bytes())
+        self.running('1.0.0b17-10-g5a244b5b')
+        self.PACKAGED = b'AURA##aura_ver##1.0.0b17-515-gc0af820e\0'
+        self.put('/usr/lib64/m1n1/m1n1.bin', self.PACKAGED)
+        self.hook()
+        self.assert_armed()
+
+    def test_same_release_uncounted_archive_build_is_not_refused_as_older(self):
+        self.setup()
+        self.loaded(self.target.read_bytes())
+        self.running('1.0.0b18-10-g5a244b5b')
+        self.PACKAGED = b'AURA##aura_ver##1.0.0b18-gdeadbeef\0'
+        self.put('/usr/lib64/m1n1/m1n1.bin', self.PACKAGED)
+        self.hook()
+        self.assert_armed()
 
     def test_aura_tag_comes_from_the_version_marker(self):
         self.assertEqual(bootchain.aura_tag(b'x##aura_ver##1.0.0b13-g3c491419\0rest'), '1.0.0b13-g3c491419')
