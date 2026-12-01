@@ -281,6 +281,31 @@ gh workflow run deploy-snapshot.yml -R aurora-silicon/fedora-aurora --ref main -
 
 The second command deploys an existing signed snapshot instead of publishing a new one.
 
+### Aurora GCP RPM producers
+
+Testing verifies the native binary and source RPMs before signing. The contract covers native
+Fedora 44 and 45 Aura, kernel and Mesa jobs from `main` in `rpms.yml` (workflow ID `388336729`).
+Under the GCP policy each RPM must have an attestation from the exact repository, source commit
+and workflow signer, with a certificate for the successful package job's run attempt.
+`runnerEnvironment` in that certificate stays `self-hosted`. Hosted producers keep their
+hosted-only attestation check.
+
+`rpm_provenance.gcp_build_invocations(metadata, repository, package, fedora, *, jobs=None, api=None)`
+takes the live run record and returns eligible invocation URIs mapped to job IDs.
+`verify_rpm(path, repository, source_sha, invocations)` verifies an original build output and
+returns its GCP invocation URI or `None` for verified hosted provenance. Testing records verified
+GCP evidence in the corresponding `builds.json` receipt under `gcp_provenance`. The record holds
+`schema` (1), `source_sha`, `run_id`, and `rpms`. Each entry in `rpms` is keyed by the original RPM
+filename and holds its unsigned `sha256`, `invocation_uri` and `job_id`.
+
+An Edge consumer can call
+`verified_gcp_receipt(receipt, live_run_metadata, repository, fedora, *, jobs=None, api=None)`
+after authenticating the hosted Testing snapshot attestation and checking the selected receipt
+against the published asset, source recipe and shared build tooling. It verifies coverage of all
+original RPMs and checks the recorded invocation against the live producing job. Use Testing's
+snapshot attestation to authenticate the signed RPM bytes, since signing changes their digests.
+Carried packages still require an eligible producer under the shared-tooling checks.
+
 ## Notes
 
 - Changing `rpms.yml`, `scripts/build-rpm`, `scripts/fetch-sources.py` or `scripts/build-receipt.py`
