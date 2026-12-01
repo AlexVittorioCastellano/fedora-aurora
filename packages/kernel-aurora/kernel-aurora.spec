@@ -1,4 +1,4 @@
-%global commit 844781f1b56b588d20a67a4f3616ca034ab7e411
+%global commit d5e9949314fd89fd59a233b5707139aea0a3bf43
 %global krel %{version}-%{release}.aarch64
 %global debug_package %{nil}
 # modules_install signs every module (CONFIG_MODULE_SIG_ALL) after
@@ -14,7 +14,7 @@
 %global ctxr_execmem 1
 Name: kernel-aurora
 Version: 7.3.0
-Release: 47%{?dist}.aurora
+Release: 49%{?dist}.aurora
 Summary: Aurora kernel for Apple Silicon Macs
 License: GPL-2.0-only
 URL: https://github.com/aurora-silicon/linux
@@ -50,9 +50,10 @@ Conflicts: aurora-fido < 0.2.0-2
 # SN012776 amp settings come from the DT that aura 1.0.0b5 fills in
 # (https://github.com/aurora-silicon/linux/pull/981,
 # https://github.com/aurora-silicon/aura/pull/75); under an older Stage 2
-# the speakers stay off. This pin's device trees were qualified with
-# aura 1.0.0b17 (the Stage 2 this repository ships), so require it.
-Requires: aura >= 1.0.0~b17
+# the speakers stay off. This pin's J473 device tree runs HDMI from the
+# primary display processor (linux#3405), which needs aura 1.0.0b18
+# (aura#544), so require it.
+Requires: aura >= 1.0.0~b18
 # apple-avd loads apple/avd-fw-v*.bin from /usr/lib/firmware; without the
 # images the decoder does not probe. Its queued transport needs queue ABI 2
 # with per-image codec VP pools (avd-fw 6756ca99), and the T8122 (M3) device
@@ -185,6 +186,10 @@ fi
 %{_docdir}/aurora-userpages/
 
 %changelog
+* Tue Dec 01 2026 Aurora Silicon <hey@djdev.me> - 7.3.0-49
+- Track aurora-silicon/linux main at d5e9949.
+- Upstream head: Merge pull request #2724 from jgoyvaerts/m4pro/g17-tvb-normal-max-v2
+
 * Sat Nov 28 2026 Ryan Murray <ryan@aurorasilicon.org> - 7.3.0-47
 - Enable CONFIG_DRM_AMDGPU_SI, CONFIG_DRM_AMDGPU_CIK, and CONFIG_DRM_AMD_DC_SI
   in kernel-aurora/config so GCN 1.0/1.1/1.2 eGPUs can bind amdgpu, matching
