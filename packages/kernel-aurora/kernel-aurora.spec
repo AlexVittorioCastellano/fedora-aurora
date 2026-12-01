@@ -50,9 +50,10 @@ Conflicts: aurora-fido < 0.2.0-2
 # SN012776 amp settings come from the DT that aura 1.0.0b5 fills in
 # (https://github.com/aurora-silicon/linux/pull/981,
 # https://github.com/aurora-silicon/aura/pull/75); under an older Stage 2
-# the speakers stay off. This pin's device trees were qualified with
-# aura 1.0.0b17 (the Stage 2 this repository ships), so require it.
-Requires: aura >= 1.0.0~b17
+# the speakers stay off. This pin's J473 device tree runs HDMI from the
+# primary display processor (linux#3405), which needs aura 1.0.0b18
+# (aura#544), so require it.
+Requires: aura >= 1.0.0~b18
 # apple-avd loads apple/avd-fw-v*.bin from /usr/lib/firmware; without the
 # images the decoder does not probe. Its queued transport needs queue ABI 2
 # with per-image codec VP pools (avd-fw 6756ca99), and the T8122 (M3) device
@@ -191,6 +192,7 @@ fi
   #3689 accepts the byte-sized OSLog buffer aura 1.0.0b18 hands the DCP over
   with. config and fedora.config are unchanged; olddefconfig resolves the two
   lines asahi.config gained (CONFIG_HID_APPLE_MTP_KIWI=m, CONFIG_USB_BILLBOARD=m).
+- Require aura 1.0.0b18, the Stage 2 these device trees need (aura#544).
 
 * Sat Nov 28 2026 Ryan Murray <ryan@aurorasilicon.org> - 7.3.0-47
 - Enable CONFIG_DRM_AMDGPU_SI, CONFIG_DRM_AMDGPU_CIK, and CONFIG_DRM_AMD_DC_SI
