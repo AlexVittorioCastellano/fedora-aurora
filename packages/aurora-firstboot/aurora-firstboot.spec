@@ -76,7 +76,7 @@ Boot variable seed, moves the Stage 2 key the installer left on the EFI
 partition into the encrypted root, and reports the state of the boot chain.
 
 %prep
-%autosetup -n aurora-platform-%{commit}
+%autosetup -p1 -n aurora-platform-%{commit}
 
 %build
 make selinux/aurora_firstboot.pp selinux/aurora_secboot.pp
