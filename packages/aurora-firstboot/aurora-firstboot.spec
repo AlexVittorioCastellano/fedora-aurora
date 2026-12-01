@@ -2,11 +2,13 @@
 %global selinuxtype targeted
 Name: aurora-firstboot
 Version: 0.1.13
-Release: 9%{?dist}
+Release: 10%{?dist}
 Summary: Aurora per-install root encryption and Linux account setup
 License: MIT
 URL: https://github.com/aurora-silicon/aurora-platform
 Source0: aurora-firstboot-%{commit}.tar.gz
+# aurora-platform#39 (merged e9003b2c): power-budget/-modes after multi-user.target
+Patch0: aurora-platform-power-boot-order.patch
 BuildArch: noarch
 BuildRequires: make systemd-rpm-macros
 Requires: bash cryptsetup >= 2.8 btrfs-progs util-linux coreutils systemd python3 shadow-utils sudo kbd procps-ng
@@ -202,6 +204,12 @@ fi
 %{_datadir}/selinux/packages/%{selinuxtype}/aurora_secboot.pp
 
 %changelog
+* Wed Dec 02 2026 Ryan Murray <ryan@aurorasilicon.org> - 0.1.13-10
+- aurora-power-budget: order aurora-power-budget and aurora-power-modes after
+  multi-user.target (aurora-platform#39). With power-profiles-daemon 0.30, whose
+  unit starts after multi-user.target, systemd deleted both start jobs at boot
+  to break an ordering cycle and Power Saver capped nothing.
+
 * Sat Nov 28 2026 Ryan Murray <ryan@aurorasilicon.org> - 0.1.13-9
 - Refresh to aurora-platform 0d07f1ba (Secure Boot owner-key Stage 2 U-Boot seed, secure-flavour Stage 1 on ESP, KEY_OWNER=both).
 
