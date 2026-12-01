@@ -29,22 +29,25 @@ class Refused(RuntimeError):
     pass
 
 
-# aura's version tags (aura's version.sh): its VERSION, then -g<commit> off a
-# release tag and -dirty. A point release such as 1.0.0b13.1 follows its beta.
+# aura's version tags (aura's version.sh): its VERSION, then -<count>-g<commit>
+# or -g<commit> off a release tag and -dirty. A point release such as 1.0.0b13.1
+# follows its beta.
 AURA_TAG = re.compile(r'(?:aura[- v]?)?v?(\d+)\.(\d+)\.(\d+)(?:b(\d+))?(?:\.(\d+))?'
-                      r'(?:-(?:[0-9]+-)?g[0-9a-f]+)?(?:-dirty)?')
-TRIAL_STAGE1 = (1, 0, 0, 0, 4, 0)       # aura-try
-RECORDING_STAGE1 = (1, 0, 0, 0, 12, 0)  # records the image it loads (aura secboot.c)
+                      r'(?:-(?:([0-9]+)-)?g[0-9a-f]+)?(?:-dirty)?')
+TRIAL_STAGE1 = (1, 0, 0, 0, 4, 0, 0)       # aura-try
+RECORDING_STAGE1 = (1, 0, 0, 0, 12, 0, 0)  # records the image it loads (aura secboot.c)
 
 
 def aura_release(version, aura=False):
     """An aura release as a tuple that sorts as releases do, or None.
 
-    1.0.0b13 < 1.0.0b13.1 < 1.0.0 < 1.0.1b1. The build (-g<commit>, -dirty) is
-    left out: two builds of one release have no order anyone can read. Unless
-    `aura` says the version is aura's, one without a beta number counts only
-    when it starts with aura or 1.0.0: Asahi's m1n1 (1.4.x, 1.6.1) uses other
-    numbers for other code.
+    1.0.0b13 < 1.0.0b13-10-g... < 1.0.0b13-50-g... < 1.0.0b13.1 < 1.0.0 < 1.0.1b1.
+    An uncounted build (-g<commit>, -dirty) has build count 0, so two uncounted
+    builds of one release stay unordered while builds carrying the commit count
+    since the release tag (-<N>-g<commit>) sort in commit order. Unless `aura`
+    says the version is aura's, one without a beta number counts only when it
+    starts with aura or 1.0.0: Asahi's m1n1 (1.4.x, 1.6.1) uses other numbers
+    for other code.
     """
     match = AURA_TAG.fullmatch(version or '')
     if not match or (match[4] is None and not aura and
@@ -52,7 +55,8 @@ def aura_release(version, aura=False):
         return None
     major, minor, patch = map(int, match.group(1, 2, 3))
     beta = match[4]
-    return (major, minor, patch, 0 if beta is not None else 1, int(beta or 0), int(match[5] or 0))
+    return (major, minor, patch, 0 if beta is not None else 1,
+            int(beta or 0), int(match[5] or 0), int(match[6] or 0))
 
 
 def aura_tag(image):
