@@ -1,9 +1,9 @@
-%global commit 0f7256ed06a2128e3ebae4a259c68c8426b4e947
+%global commit 2f9ebad383a26bca1df44ab479dcf2f116e09c72
 %global debug_package %{nil}
 Name: mesa-aurora
 Epoch: 1
 Version: 26.3.0
-Release: 35%{?dist}.aurora
+Release: 36%{?dist}.aurora
 Summary: Aurora OpenGL, Vulkan and VA-API drivers for Apple Silicon and PCIe eGPUs
 License: MIT
 URL: https://github.com/aurora-silicon/mesa
@@ -234,6 +234,10 @@ strings %{buildroot}%{_libdir}/libvulkan_asahi.so | grep -F "Mesa " | grep -F "(
 %{_libdir}/libRusticlOpenCL.so
 
 %changelog
+* Tue Dec 01 2026 Aurora Silicon <hey@djdev.me> - 26.3.0-36
+- Track aurora-silicon/mesa aurora-wip at 2f9ebad.
+- Include the padded-RGB copy fix from mesa#1451.
+
 * Tue Dec 01 2026 Aurora Silicon <hey@djdev.me> - 1:26.3.0-35
 - Track aurora-silicon/mesa aurora-wip at 0f7256e.
 - Upstream head: Merge pull request #1430 from aurora-silicon/feat/agx-cmat-k-relabel
