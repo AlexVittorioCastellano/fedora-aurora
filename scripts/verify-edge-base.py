@@ -41,8 +41,15 @@ def git_is_ancestor(root, older, newer):
     return _git(root, 'merge-base', '--is-ancestor', older, newer, check=False).returncode == 0
 
 
-def git_shared_equal(root, commit_a, commit_b):
+def git_shared_equal(root, commit_a, commit_b, *, legacy_hosted=False):
     for path in fedoralib.SHARED:
+        if legacy_hosted and path == '.github/ci/build-rpm-on-gcp.sh':
+            # Old hosted publications predate this input. Only successful tree
+            # queries proving absence on both sides permit the historical case.
+            entries = [_git(root, 'ls-tree', commit, '--', path, check=False)
+                       for commit in (commit_a, commit_b)]
+            if all(item.returncode == 0 and not item.stdout.strip() for item in entries):
+                continue
         left = _git(root, 'rev-parse', f'{commit_a}:{path}', check=False)
         right = _git(root, 'rev-parse', f'{commit_b}:{path}', check=False)
         if left.returncode != 0 or right.returncode != 0 or left.stdout.strip() != right.stdout.strip():
@@ -191,10 +198,22 @@ def attested_attempts(proof, receipt, repository, run):
     expected = {item['filename']: item['sha256'] for item in receipt['artifacts']}
     prefix = f'https://github.com/{repository}/actions/runs/{run["id"]}/attempts/'
     gcp = 'gcp_provenance' in receipt
+    if gcp:
+        evidence = receipt['gcp_provenance']
+        records = evidence.get('rpms') if isinstance(evidence, dict) else None
+        if (not isinstance(records, dict) or records.keys() != expected.keys()
+                or not all(isinstance(record, dict) and isinstance(record.get('invocation_uri'), str)
+                           for record in records.values())):
+            return
+        recorded_invocations = {record['invocation_uri'] for record in records.values()}
+        if len(recorded_invocations) != 1:
+            return
     for entry in proof:
         result = entry.get('verificationResult') or {}
         cert = (result.get('signature') or {}).get('certificate') or {}
         invocation = cert.get('runInvocationURI', '')
+        if gcp and invocation not in recorded_invocations:
+            continue
         if gcp and (cert.get('sourceRepositoryRef') != 'refs/heads/main'
                     or cert.get('buildSignerDigest') != run['head_sha']):
             continue
@@ -307,6 +326,8 @@ def verify_snapshot_producer(builds, used_receipts, current_commit, scratch, fed
                              repository=None, root=ROOT, api=None, run_cache=None):
     """Verify producing runs, ancestry, SHARED build tooling, recipe inputs, arch, and exact-attempt builder jobs."""
     fedora = fedoralib.release(fedora)
+    used_receipts = list(used_receipts)
+    legacy_hosted = bool(used_receipts) and all('gcp_provenance' not in row for row in used_receipts)
     runs = validate_builds(builds, fedora)
     source_commit = builds['publishing_commit']
     if not HEX40.fullmatch(current_commit or ''):
@@ -314,12 +335,12 @@ def verify_snapshot_producer(builds, used_receipts, current_commit, scratch, fed
     if source_commit != current_commit:
         if not git_is_ancestor(root, source_commit, current_commit):
             raise ValueError(f'predecessor commit {source_commit} is not an ancestor of {current_commit}')
-        if not git_shared_equal(root, source_commit, current_commit):
+        if not git_shared_equal(root, source_commit, current_commit, legacy_hosted=legacy_hosted):
             raise ValueError(f'shared Fedora build tooling changed between {source_commit} and {current_commit}')
     for run in runs:
         if not git_is_ancestor(root, run['head_sha'], source_commit):
             raise ValueError(f'build run {run["id"]} commit {run["head_sha"]} is not merged into {source_commit}')
-        if not git_shared_equal(root, run['head_sha'], source_commit):
+        if not git_shared_equal(root, run['head_sha'], source_commit, legacy_hosted=legacy_hosted):
             raise ValueError(f'shared Fedora build tooling changed since build run {run["id"]}')
     by_package = {}
     for receipt in used_receipts:
@@ -386,7 +407,7 @@ def verify_snapshot_producer(builds, used_receipts, current_commit, scratch, fed
                     if any(meta.get(key) != live_run.get(key) for key in ('head_branch', 'workflow_id', 'event')):
                         continue
                     eligible = rpm_provenance.verified_gcp_receipt(
-                        receipt, live_run, repository, fedora,
+                        receipt, meta, repository, fedora,
                         jobs=(job for job in jobs if job.get('run_attempt') == attempt),
                     )
                 else:

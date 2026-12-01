@@ -660,7 +660,7 @@ class EdgeBaseProvenanceTests(unittest.TestCase):
                 verify(builds)
 
     @contextmanager
-    def unsigned_producer(self, builds, name, *, gcp=False):
+    def unsigned_producer(self, builds, name, *, gcp=False, fedora=44):
         repo = 'aurora-silicon/fedora-aurora'
         run = builds['builds'][0]
         route = f'repos/{repo}/actions/runs/{run["id"]}'
@@ -677,7 +677,7 @@ class EdgeBaseProvenanceTests(unittest.TestCase):
         cert = proof['verificationResult']['signature']['certificate']
         cert.update(sourceRepositoryURI=f'https://github.com/{repo}', sourceRepositoryDigest=run['head_sha'],
                     buildSignerDigest=run['head_sha'], runInvocationURI=uri)
-        api_fixture = self.make_api(44)
+        api_fixture = self.make_api(fedora)
         attempt = api_fixture(f'{route}/attempts/1')
         attempt.update(status='completed', head_branch='main', workflow_id=388336729)
         live_run = dict(attempt)
@@ -687,7 +687,7 @@ class EdgeBaseProvenanceTests(unittest.TestCase):
             # the latest attempt while the signed receipt still points to 1.
             run.pop('run_attempt')
             live_run['run_attempt'] = 2
-            jobs = [{'name': f'F44 candidate ({name})', 'id': 12345, 'run_id': run['id'], 'run_attempt': 1,
+            jobs = [{'name': f'rpm ({fedora}, {name})', 'id': 12345, 'run_id': run['id'], 'run_attempt': 1,
                      'status': 'completed', 'conclusion': 'success',
                      'runner_group_name': 'aurora-gcp-arm64', 'labels': ['aurora-gcp-arm64']}]
             receipt['gcp_provenance'] = {
@@ -698,7 +698,7 @@ class EdgeBaseProvenanceTests(unittest.TestCase):
 
         fixture = SimpleNamespace(receipt=receipt, original=original, payloads=payloads, cert=cert,
                                   subjects=proof['verificationResult']['statement']['subject'],
-                                  run=live_run, attempt=attempt, jobs=jobs, digest=None, queries=[])
+                                  run=live_run, attempt=attempt, jobs=jobs, digest=None, queries=[], proofs=[proof])
         archive = None
 
         def api(endpoint, paginate=False):
@@ -719,7 +719,7 @@ class EdgeBaseProvenanceTests(unittest.TestCase):
                 for filename, content in payloads.items():
                     bundle.writestr('out/rpms/' + filename, content)
             archive = data.getvalue()
-            return [{'artifacts': [{'id': 123, 'name': fedoralib.artifact(name, 44), 'expired': False,
+            return [{'artifacts': [{'id': 123, 'name': fedoralib.artifact(name, fedora), 'expired': False,
                                     'digest': fixture.digest or 'sha256:' + hashlib.sha256(archive).hexdigest(),
                                     'workflow_run': {'id': run['id'], 'head_sha': run['head_sha']}}]}]
 
@@ -746,11 +746,11 @@ class EdgeBaseProvenanceTests(unittest.TestCase):
                 self.assertNotIn('--deny-self-hosted-runners', argv)
             else:
                 self.assertIn('--deny-self-hosted-runners', argv)
-            return json.dumps([proof]).encode()
+            return json.dumps(fixture.proofs).encode()
 
         def check(selected=receipt, *others):
             base_verifier.verify_snapshot_producer(
-                builds, [selected, *others], self.current_commit, self.root / 'extracted', fedora=44,
+                builds, [selected, *others], self.current_commit, self.root / 'extracted', fedora=fedora,
                 repository=repo, root=self.repo, api=api)
 
         fixture.check = check
@@ -791,7 +791,8 @@ class EdgeBaseProvenanceTests(unittest.TestCase):
             for field, obj, change in (
                 ('branch', f.run, {'head_branch': 'wip/qualification'}),
                 ('live workflow', f.run, {'workflow_id': 18}),
-                ('live conclusion', f.run, {'conclusion': 'failure'}),
+                ('attempt conclusion', f.attempt, {'conclusion': 'failure'}),
+                ('attempt status', f.attempt, {'status': 'in_progress'}),
                 ('attempt branch', f.attempt, {'head_branch': 'wip/qualification'}),
                 ('attempt identity', f.attempt, {'run_attempt': 2}),
                 ('attempt source', f.attempt, {'head_sha': '0' * 40}),
@@ -847,6 +848,58 @@ class EdgeBaseProvenanceTests(unittest.TestCase):
             f.jobs[0] = dict(hosted_job, name='rpm (44, mesa-aurora)')
             with self.assertRaisesRegex(ValueError, 'lack verified rpms.yml producer jobs: mesa-aurora'):
                 f.check(f.receipt, hosted)
+
+    def test_gcp_published_attempt_survives_later_reruns_and_statement_order(self):
+        self.producer_patch.stop()
+        for fedora in (44, 45):
+            _, _, _, direct, _, _, prior = self.build_fixture(fedora, carried=('mesa-aurora',))
+            for builds, name in ((direct, 'kernel-aurora'), (prior, 'mesa-aurora')):
+                with self.subTest(fedora=fedora, package=name), self.unsigned_producer(
+                        builds, name, gcp=True, fedora=fedora) as f:
+                    for status, conclusion in (('completed', 'failure'), ('completed', 'cancelled'),
+                                               ('in_progress', None)):
+                        with patch.dict(f.run, status=status, conclusion=conclusion):
+                            f.check()
+                    matching = f.proofs[0]
+                    unrelated = deepcopy(matching)
+                    unrelated['verificationResult']['signature']['certificate']['runInvocationURI'] = (
+                        f.cert['runInvocationURI'][:-1] + '2')
+                    for statements in ([unrelated, matching], [matching, unrelated]):
+                        f.proofs[:] = statements
+                        f.check()
+                    self.assertFalse(any('/attempts/2' in route for route in f.queries))
+                    f.proofs[:] = [unrelated]
+                    with self.assertRaisesRegex(ValueError, 'lack verified'):
+                        f.check()
+
+    def test_historical_hosted_shared_input_absence_is_narrow(self):
+        path = self.repo / '.github/ci/build-rpm-on-gcp.sh'
+        path.unlink()
+        self.commit('historical tree without GCP helper')
+        historical = self.git('rev-parse', 'HEAD')
+        self.base_commit = self.current_commit = historical
+        _, _, _, builds, _, _, _ = self.build_fixture(44)
+        base_verifier.verify_snapshot_producer(
+            builds, builds['receipts'], historical, self.root / 'historical',
+            fedora=44, repository='aurora-silicon/fedora-aurora', root=self.repo, api=self.make_api(44))
+        self.assertFalse(base_verifier.git_shared_equal(self.repo, historical, historical))
+        self.assertFalse(base_verifier.git_shared_equal(
+            self.repo, historical, '0' * 40, legacy_hosted=True))
+        gcp = deepcopy(builds['receipts'])
+        gcp[0]['gcp_provenance'] = {}
+        with self.assertRaisesRegex(ValueError, 'shared Fedora build tooling changed'):
+            base_verifier.verify_snapshot_producer(
+                builds, gcp, historical, self.root / 'gcp-history', fedora=44, root=self.repo)
+        path.write_text('new helper\n')
+        self.commit('introduce GCP input')
+        newer = self.git('rev-parse', 'HEAD')
+        self.assertFalse(base_verifier.git_shared_equal(self.repo, historical, newer, legacy_hosted=True))
+        self.assertFalse(base_verifier.git_shared_equal(self.repo, newer, historical, legacy_hosted=True))
+        path.unlink()
+        (self.repo / '.github/workflows/rpms.yml').unlink()
+        self.commit('missing mandatory historical input')
+        broken = self.git('rev-parse', 'HEAD')
+        self.assertFalse(base_verifier.git_shared_equal(self.repo, broken, broken, legacy_hosted=True))
 
     def test_manifest_asset_base_is_bound_to_requested_current_and_predecessor_tags(self):
         tag, prior_tag, manifest, builds, checksums, prior_manifest, prior_builds = self.build_fixture(44, carried=())

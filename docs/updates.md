@@ -332,5 +332,9 @@ original unsigned build ZIP. The publisher adds only `gcp_provenance` to that re
 single RPM attestation must cover every original binary and source RPM and identify the
 same `main` run attempt as the recorded GCP job. Qualification branches are ineligible for
 production. Hosted packages continue to require a GitHub-hosted attestation and builder job.
+Replay uses the recorded attempt's live status and jobs; later reruns and unrelated
+attestations do not change that attempt's eligibility. Historical hosted snapshots may
+omit the GCP build script only when Git proves it absent in both compared trees. All
+other shared inputs remain required, and crossing a tooling change requires fresh builds.
 
 Edge carries Firefox's 7-day deadline, like Stable (`check-firefox-security.py`), so refresh snapshots keep Firefox current between trains. Neo installs from the alpha.1 and alpha.2 images have `enabled=0` in `aurora.repo`; the one-time command in the Edge train document moves them to the feed.
