@@ -19,7 +19,6 @@ light) over it if it has one.
 
 Add tests for both, against a test CRTC without a gamma LUT.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  src/backends/meta-color-device.c         | 102 ++++++++++++++++++---
  src/backends/meta-color-device.h         |   5 ++

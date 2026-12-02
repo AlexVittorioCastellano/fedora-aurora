@@ -23,7 +23,6 @@ state after each step:
 Two more cases check that the already_set and unconfigured_head protocol
 errors leave the monitors alone.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  src/tests/meson.build                         |  11 +
  src/tests/wayland-output-management-tests.c   | 374 +++++++++

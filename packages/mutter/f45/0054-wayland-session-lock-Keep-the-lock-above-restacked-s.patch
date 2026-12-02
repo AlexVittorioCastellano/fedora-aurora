@@ -13,7 +13,6 @@ the lock on screen and in every capture of the stage.
 Put the lock group back on top whenever the stage's last child
 changes.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  src/wayland/meta-wayland-session-lock.c | 18 ++++++++++++++++++
  1 file changed, 18 insertions(+)

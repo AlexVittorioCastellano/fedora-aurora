@@ -29,7 +29,6 @@ pending changes are flushed before the finished event of a stopped
 manager, so a client that sends a request and stops the manager (as
 wlrctl does) gets the result before finished.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  src/meson.build                             |    2 +
  src/wayland/meta-wayland-foreign-toplevel.c | 1222 +++++++++++++++++++

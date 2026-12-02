@@ -19,6 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 import edgelib  # noqa: E402
 import fedoralib
+import rpmtrust  # noqa: E402
 
 
 def run(*args, **kwargs):
@@ -104,9 +105,13 @@ def main():
     parser.add_argument("--channel", choices=("testing", "edge"), default="testing",
                         help="publication lane: edge snapshots carry one aurora-edge kernel and Mesa pair")
     parser.add_argument("--credentials-stdin", action="store_true")
+    parser.add_argument("--presigned-rpms", action="store_true",
+                        help="verify and keep the exact RPM bytes supplied to an Edge snapshot")
     parser.add_argument("--dry-run-public-key", type=Path,
                         help="sign with a throwaway key whose public half is given here (dry runs only)")
     args = parser.parse_args()
+    if args.presigned_rpms and args.channel != "edge":
+        parser.error("presigned RPMs are supported for Edge snapshots")
     if args.output.exists():
         parser.error("output exists; use a fresh repository snapshot")
     if args.snapshot:
@@ -163,16 +168,21 @@ def main():
         fingerprints = [line.split(":")[9] for line in listing.splitlines() if line.startswith("fpr:")]
         if expected not in fingerprints:
             raise ValueError("signing key differs from the committed public key")
-        run("rpmkeys", "--import", str(public_key))
+        rpmdb = home / "rpmdb"
+        rpmdb.mkdir(mode=0o700)
+        rpmtrust.init_trust_db(rpmdb, public_key, expected, run=run, check_output=subprocess.check_output)
         manifest = []
         for package in packages:
             target = destination / asset_name(package.name)
             shutil.copyfile(package, target)
-            run("rpmsign", "--define", f"_gpg_path {home}",
-                "--define", f"_openpgp_sign_id {expected}",
-                "--define", f"_gpg_sign_cmd_extra_args --batch --pinentry-mode loopback --passphrase-file {passfile}",
-                "--addsign", str(target))
-            run("rpmkeys", "--checksig", str(target))
+            if args.presigned_rpms:
+                rpmtrust.verify_rpm_signature(target, rpmdb, expected, check_output=subprocess.check_output)
+            else:
+                run("rpmsign", "--define", f"_gpg_path {home}",
+                    "--define", f"_openpgp_sign_id {expected}",
+                    "--define", f"_gpg_sign_cmd_extra_args --batch --pinentry-mode loopback --passphrase-file {passfile}",
+                    "--addsign", str(target))
+                rpmtrust.verify_rpm_signature(target, rpmdb, expected, check_output=subprocess.check_output)
             with target.open("rb") as stream:
                 digest = hashlib.file_digest(stream, "sha256").hexdigest()
             manifest.append({"filename": target.name, "sha256": digest, "bytes": target.stat().st_size})

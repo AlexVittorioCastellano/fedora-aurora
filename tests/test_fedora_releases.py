@@ -77,6 +77,10 @@ def manifest_fixture(signer, fedora=44):
         def check_output(command, **kwargs):
             if command[0] == 'rpm':
                 return f'1.fc{fedora}'
+            if command[0] == 'rpmkeys' and '--list' in command:
+                return f'{fingerprint.lower()} Aurora fixture public key\n'
+            if command[0] == 'rpmkeys' and '--checksig' in command:
+                return f'    Header OpenPGP V4 EdDSA/SHA512 signature, key fingerprint: {fingerprint.lower()}: OK\n'
             return 'fpr:::::::::' + fingerprint + ':\n'
 
         def run(*command, **kwargs):
@@ -165,8 +169,12 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(new['mutter']['version'], '51.1')
         for name in fedoralib.package_names(ROOT):
             spec = fedoralib.recipe_files(ROOT, name, 45)[name + '.spec']
+            record = new.get(name)
+            archives = dict(record.get('extra_sources', {})) if record else {}
+            if record:
+                archives[name] = record
             fetched = {record.get('archive_file', f"{key}-{record['commit']}.tar.gz")
-                       for key, record in new.get(name, {}).get('extra_sources', {}).items()}
+                       for key, record in archives.items()}
             files = fedoralib.recipe_files(ROOT, name, 45)
             if 'distgit.json' in files:
                 fetched |= set(json.loads(files['distgit.json'].read_text()).get('fetch', {}))
@@ -235,7 +243,7 @@ class ReleaseTests(unittest.TestCase):
         site = module('channel-site')
         state = updatelib.empty_channels('aurora-silicon/fedora-aurora')
         for key, tag in [('testing', 'testing-old.1'), ('stable', 'testing-old.1'), ('45/testing', 'testing-f45-old.1'),
-                         ('edge', 'edge-20261121.1')]:
+                         ('edge', 'edge-20261121.1'), ('45/edge', 'edge-f45-20261121.1')]:
             state = updatelib.record_channel(state, key, {'tag': tag})
         for fedora in (44, 45):
             with self.subTest(fedora=fedora), tempfile.TemporaryDirectory() as temporary:

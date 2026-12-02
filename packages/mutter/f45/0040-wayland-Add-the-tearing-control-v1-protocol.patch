@@ -10,7 +10,6 @@ wayland-protocols carrying it.
 
 Nothing implements it yet.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  src/meson.build                             |   1 +
  src/wayland/protocol/tearing-control-v1.xml | 123 ++++++++++++++++++++

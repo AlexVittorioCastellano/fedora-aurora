@@ -11,7 +11,6 @@ wayland-protocols, so it is shipped as a private protocol.
 
 Nothing implements it yet.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  src/meson.build                               |   1 +
  ...oreign-toplevel-management-unstable-v1.xml | 270 ++++++++++++++++++

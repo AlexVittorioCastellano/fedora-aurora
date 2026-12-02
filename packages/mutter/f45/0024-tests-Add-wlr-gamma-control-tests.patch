@@ -22,7 +22,6 @@ a 256 entry gamma LUT, and check the CRTC gamma after each step:
 
 Export meta_color_manager_get_temperature() for the tests.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  src/backends/meta-color-manager-private.h     |   1 +
  src/tests/meson.build                         |  11 +

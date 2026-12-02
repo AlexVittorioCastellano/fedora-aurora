@@ -10,7 +10,6 @@ private protocol like gtk-shell.
 
 Nothing implements it yet.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  src/meson.build                               |   1 +
  .../protocol/wlr-layer-shell-unstable-v1.xml  | 407 ++++++++++++++++++
