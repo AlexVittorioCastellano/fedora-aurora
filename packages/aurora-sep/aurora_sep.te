@@ -249,6 +249,8 @@ aurora_touchid_rearm_client(xdm_t)
 aurora_touchid_rearm_client(policykit_auth_t)
 aurora_touchid_rearm_client(local_login_t)
 aurora_touchid_rearm_client(sshd_t)
+# OpenSSH 9.8+ runs per-connection PAM authentication in sshd-session.
+aurora_touchid_rearm_client(sshd_session_t)
 
 ########################################
 #
