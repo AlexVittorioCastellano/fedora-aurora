@@ -1,7 +1,7 @@
 %global commit a7e71f78d45f919e3e75f720f13320fa1989ff62
 Name: aurora-audio
 Version: 4.1
-Release: 21%{?dist}
+Release: 22%{?dist}
 Summary: Aurora Apple Silicon audio profiles
 License: MIT
 URL: https://github.com/aurora-silicon/asahi-audio
@@ -11,8 +11,12 @@ Source3: 99-aurora-speaker-irq.conf
 Source4: aurora-speaker-stack
 Source5: aurora-speaker-stack.8
 Source6: README.md
-# speakerguardd v2 drives every Mac's speakers from the Mac's own tuning: no
-# speaker graph, speaker FIR or raw speaker volume lock is installed.
+Source7: gen-legacy-speakers.py
+Source8: 0002-legacy-speakers-restore-plan-a-boards.patch
+# speakerguardd v2 drives every Mac's speakers from the Mac's own tuning:
+# aurora-audio installs no speaker graph, speaker FIR or raw speaker volume
+# lock. The opt-in aurora-audio-legacy-speakers carries them, cut from the
+# same tree, for a user who selects speakersafetyd.
 Patch0: 0001-install-no-speaker-graphs.patch
 BuildArch: noarch
 BuildRequires: make python3
@@ -46,10 +50,34 @@ jack and built-in card rules for WirePlumber, and the speaker PCM's period
 interrupts. Built from the recorded Aurora source revision. The speakers are
 speakerguardd v2's, which this package requires.
 
+%package legacy-speakers
+Summary: Asahi speaker DSP for the speakersafetyd user opt-out (inert unless selected)
+# Opt-in: nothing requires it. Only `aurora-speaker-stack select
+# speakersafetyd` installs it and links its WirePlumber fragment in;
+# `select sgv2` and the upgrade migration unlink it.
+Requires: %{name} = %{version}-%{release}
+Requires: bankstown lsp-plugins-lv2 wireplumber >= 0.5.16
+
+%description legacy-speakers
+The Asahi speaker graphs, their FIRs and the raw speaker volume lock, cut
+from the same asahi-audio tree as aurora-audio, for a user who chooses
+speakersafetyd over speakerguardd v2 with aurora-speaker-stack. Its
+WirePlumber fragment is installed outside wireplumber.conf.d and does
+nothing until aurora-speaker-stack links it in.
+
 %prep
-%autosetup -p1 -n asahi-audio-%{commit}
+%setup -q -n asahi-audio-%{commit}
+# The legacy speaker DSP is cut from an unpatched copy with the four Plan A
+# board rules restored; aurora-audio itself installs no speaker graph.
+rm -rf ../legacy-%{commit}
+cp -a . ../legacy-%{commit}
+patch -p1 -d ../legacy-%{commit} < %{SOURCE8}
+%autopatch -p1
 
 %build
+rm -rf legacy-full legacy-speakers
+make -C ../legacy-%{commit} install DESTDIR="$PWD/legacy-full" PREFIX=/usr
+python3 -I %{SOURCE7} %{SOURCE4} legacy-full legacy-speakers
 
 %check
 make install DESTDIR="$PWD/check-root" PREFIX=/usr
@@ -70,6 +98,12 @@ for board in j293 j313 j314 j316 j413 j415 j604 j614 j616 j700 j714; do
     test -s "check-root/usr/share/asahi-audio/$board/mic.json"
 done
 python3 -I %{SOURCE4} --help >/dev/null
+# The legacy package shares no file with aurora-audio and puts nothing in
+# wireplumber.conf.d: it is inert until aurora-speaker-stack links it in.
+shared=$(comm -12 <(cd check-root && find . -type f | sort) <(cd legacy-speakers && find . -type f | sort))
+if [ -n "$shared" ]; then echo "files in both packages: $shared" >&2; exit 1; fi
+test -z "$(find legacy-speakers -path '*/wireplumber.conf.d/*' -print)"
+test -s legacy-speakers/usr/share/aurora-audio/legacy-speakers/90-aurora-legacy-speakers.conf
 rm -rf check-root
 
 %install
@@ -79,6 +113,7 @@ install -Dm644 %{SOURCE3} %{buildroot}%{_datadir}/wireplumber/wireplumber.conf.d
 install -Dm755 %{SOURCE4} %{buildroot}%{_bindir}/aurora-speaker-stack
 install -Dm644 %{SOURCE5} %{buildroot}%{_mandir}/man8/aurora-speaker-stack.8
 cp -p %{SOURCE6} README.aurora-audio.md
+cp -a legacy-speakers/. %{buildroot}/
 
 %posttrans
 %{_bindir}/aurora-speaker-stack migrate --on-upgrade || :
@@ -92,8 +127,26 @@ cp -p %{SOURCE6} README.aurora-audio.md
 %{_datadir}/wireplumber/
 %{_datadir}/pipewire/
 %{_prefix}/lib/dracut/modules.d/90aurora-audio/
+%exclude %{_datadir}/asahi-audio/*/graph*.json
+%exclude %{_datadir}/asahi-audio/*/*.wav
+%exclude %{_datadir}/wireplumber/scripts/device/asahi-lock-volume.lua
+
+%files legacy-speakers
+%license LICENSE
+%{_datadir}/asahi-audio/*/graph*.json
+%{_datadir}/asahi-audio/*/*.wav
+%{_datadir}/wireplumber/scripts/device/asahi-lock-volume.lua
+%{_datadir}/aurora-audio/
 
 %changelog
+* Thu Dec 03 2026 Ryan Murray <ryan@aurorasilicon.org> - 4.1-22
+- Add the opt-in aurora-audio-legacy-speakers subpackage: the Asahi speaker
+  graphs, FIRs and raw speaker volume lock (cut from the same asahi-audio
+  tree with the J316/J413/J616/J700 rules restored, checked per speaker PCM),
+  with a WirePlumber fragment outside wireplumber.conf.d. aurora-speaker-stack
+  installs it with speakersafetyd and links the fragment only while
+  speakersafetyd is selected.
+
 * Thu Dec 03 2026 Ryan Murray <ryan@aurorasilicon.org> - 4.1-21
 - Ship aurora-speaker-stack (CLI, man page, README) for the optional one-command
   speakersafetyd user opt-out (aurora-speaker-stack select speakersafetyd|sgv2,
