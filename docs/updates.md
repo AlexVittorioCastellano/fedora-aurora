@@ -285,8 +285,8 @@ The second command deploys an existing signed snapshot instead of publishing a n
 
 Testing verifies the native binary and source RPMs before signing. Main push and manual builds use
 the 32-vCPU pool for every aarch64 recipe except Firefox, the Flatpak GL builder, libva and
-mil-hwx-compiler; pull requests, those four and the x86 FEX guest recipes stay on GitHub's runners. A manual run can set `releases: 44`
-to build Fedora 44 only. The provenance contract covers these native Fedora 44 and 45 jobs from
+mil-hwx-compiler; pull requests, those four and the x86 FEX guest recipes stay on GitHub's
+runners. A manual run can set `releases: 44` to build Fedora 44 only. The provenance contract covers these native Fedora 44 and 45 jobs from
 `main` in `rpms.yml` (workflow ID `388336729`).
 Under the GCP policy each RPM must have an attestation from the exact repository, source commit
 and workflow signer, with a certificate for the successful package job's run attempt.
