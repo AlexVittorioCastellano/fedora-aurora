@@ -23,7 +23,7 @@
 
 Name:           gnome-shell
 Version:        51.1
-Release:        1%{?dist}.aurora1
+Release:        1%{?dist}.aurora2
 Summary:        Window management and application launching for GNOME
 
 License:        GPL-2.0-or-later
@@ -37,6 +37,8 @@ Patch: gnome-shell-favourite-apps-firefox.patch
 # Aurora: keep built-in panels on the system/NVRAM brightness level instead of
 # overriding aurora-panel-nits with stale per-user ~/.local/share/gnome-shell/brightnesses
 Patch: 0001-brightnessManager-Keep-built-in-panel-at-system-brightness.patch
+# Aurora: keep GDM greeter LoginDialog visible when ScreenShield.deactivate() runs
+Patch: 0002-screenShield-Keep-greeter-login-dialog-visible-on-deactivate.patch
 
 BuildRequires:  pkgconfig(bash-completion)
 BuildRequires:  gcc
@@ -263,6 +265,11 @@ desktop-file-validate %{buildroot}%{_datadir}/applications/org.gnome.Shell.Porta
 %{_datadir}/glib-2.0/schemas/*.xml
 
 %changelog
+* Tue Dec 02 2026 Ryan Murray <ryan@aurorasilicon.org> - 51.1-1.aurora2
+- Keep the GDM greeter login dialog visible and dismiss lightboxes when
+  ScreenShield.deactivate() runs (e.g. org.gnome.ScreenSaver.SetActive(false)
+  or logind Unlock), preventing a black greeter screen with software cursor trails.
+
 * Wed Nov 25 2026 Ryan Murray <ryan@aurorasilicon.org> - 51.1-1.aurora1
 - Skip per-user brightness persistence for built-in panels in BrightnessManager
   so GNOME Shell 51 keeps the system/NVRAM level restored by aurora-panel-nits
