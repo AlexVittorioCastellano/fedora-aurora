@@ -1,4 +1,4 @@
-%global commit 6c83a2a6453968b794a7925f0d6b59bc4d4592b3
+%global commit 1b2c3613cdbcd765cbb9064d692da6718f45c2a8
 %global krel %{version}-%{release}.aarch64
 %global debug_package %{nil}
 # modules_install signs every module (CONFIG_MODULE_SIG_ALL) after
@@ -14,7 +14,7 @@
 %global ctxr_execmem 1
 Name: kernel-aurora
 Version: 7.3.0
-Release: 50%{?dist}.aurora
+Release: 51%{?dist}.aurora
 Summary: Aurora kernel for Apple Silicon Macs
 License: GPL-2.0-only
 URL: https://github.com/aurora-silicon/linux
@@ -186,6 +186,12 @@ fi
 %{_docdir}/aurora-userpages/
 
 %changelog
+* Wed Dec 02 2026 Ryan Murray <ryan@aurorasilicon.org> - 7.3.0-51
+- Pin aurora-silicon/linux main at 1b2c3613 (merge of linux#3886) for Edge:
+  reverts linux#3668 and eb64ee5f, which reset the M1 Pro/Max at s2idle.
+  config and fedora.config are unchanged; olddefconfig leaves the new
+  CONFIG_CPU_IDLE_GOV_TEO_DEFAULT unset.
+
 * Wed Dec 02 2026 Aurora Silicon <hey@djdev.me> - 7.3.0-50
 - Pin aurora-silicon/linux main at 6c83a2a6 for Edge qualification.
 
