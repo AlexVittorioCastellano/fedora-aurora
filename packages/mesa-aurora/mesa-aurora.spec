@@ -1,8 +1,8 @@
-%global commit 8a40c215dec997ec05baf49cd70279cc30849ab6
+%global commit d1c183b2c39e8be2a5ffd3b99c350c241b793725
 %global debug_package %{nil}
 Name: mesa-aurora
 Version: 26.3.0
-Release: 37%{?dist}.aurora
+Release: 38%{?dist}.aurora
 Summary: Aurora OpenGL, Vulkan and VA-API drivers for Apple Silicon and PCIe eGPUs
 License: MIT
 URL: https://github.com/aurora-silicon/mesa
@@ -232,6 +232,9 @@ strings %{buildroot}%{_libdir}/libvulkan_asahi.so | grep -F "Mesa " | grep -F "(
 %{_libdir}/libRusticlOpenCL.so
 
 %changelog
+* Wed Dec 02 2026 Aurora Silicon <hey@djdev.me> - 26.3.0-38
+- Pin aurora-silicon/mesa aurora-wip at d1c183b2.
+
 * Tue Dec 01 2026 Aurora Silicon <hey@djdev.me> - 26.3.0-37
 - Track aurora-silicon/mesa aurora-wip at 8a40c21.
 - Upstream head: Revert the shader-upload size reduction (mesa#1464).
