@@ -470,18 +470,33 @@ class SpeakerStackTests(unittest.TestCase):
         self.assertEqual(self.cfg.read_bytes(), before)
         mask_mock.assert_not_called()
 
-    def test_nixos_select_missing_legacy_dsp_writes_nothing(self):
+    def _nixos_select(self, ready):
         dropin = self.root / "etc/nixos/aurora-speaker-stack.nix"
-        self.legacy_dsp_ready.return_value = False
+        dropin.parent.mkdir(parents=True, exist_ok=True)
+        dropin.write_text("# before\n", encoding="utf-8")
+        self.legacy_dsp_ready.return_value = ready
+        real_is_file = Path.is_file
         with mock.patch("os.geteuid", return_value=0), \
              mock.patch.object(self.mod, "NIXOS_DROPIN", dropin), \
              mock.patch.object(self.mod, "find_speaker_cards", return_value=[]), \
-             mock.patch.object(self.mod.subprocess, "run") as run_mock:
-            rc = self.mod.main(["--config", str(self.cfg), "--distro", "nixos",
-                                "select", "speakersafetyd"])
+             mock.patch.object(Path, "is_file", lambda p: True if str(p) == "/etc/nixos/configuration.nix" else real_is_file(p)), \
+             mock.patch.object(self.mod.shutil, "which", return_value="/run/current-system/sw/bin/nixos-rebuild"), \
+             mock.patch.object(self.mod.subprocess, "run", return_value=mock.Mock(returncode=0)) as run_mock:
+            rc = self.mod.main(["--config", str(self.cfg), "--distro", "nixos", "select", "speakersafetyd"])
+        return rc, dropin, run_mock
+
+    def test_nixos_select_checks_the_speaker_dsp_after_the_rebuild(self):
+        rc, dropin, run_mock = self._nixos_select(ready=True)
+        self.assertEqual(rc, 0)
+        self.assertIn('aurora.speakers.stack = "speakersafetyd"', dropin.read_text())
+        self.assertEqual(run_mock.call_count, 1)
+        self.legacy_dsp_ready.assert_called_once()
+
+    def test_nixos_select_missing_legacy_dsp_restores_and_rebuilds(self):
+        rc, dropin, run_mock = self._nixos_select(ready=False)
         self.assertEqual(rc, 1)
-        self.assertFalse(dropin.exists())
-        run_mock.assert_not_called()
+        self.assertEqual(dropin.read_text(), "# before\n")
+        self.assertEqual([c.args[0] for c in run_mock.call_args_list], [["nixos-rebuild", "switch"]] * 2)
 
     def test_interlock_apply_refuses_without_legacy_dsp(self):
         # Boot-time gate: an opted-out install whose speaker DSP is missing

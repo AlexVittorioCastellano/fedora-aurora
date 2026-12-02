@@ -858,8 +858,6 @@ def cmd_select(args: argparse.Namespace) -> int:
         if stack == "speakersafetyd" and not args.no_switch and root is None:
             if not kernel_supports_stack("speakersafetyd"):
                 return 1
-            if not legacy_dsp_ready():
-                return 1
         dropin = (root / "etc/nixos/aurora-speaker-stack.nix") if root else NIXOS_DROPIN
         prior_dropin = dropin.read_bytes() if dropin.is_file() else None
         write_nixos_dropin(stack, dropin)
@@ -874,6 +872,14 @@ def cmd_select(args: argparse.Namespace) -> int:
                         "(check your NixOS configuration)"
                     )
                     return res.returncode
+                # The module brings the legacy speaker DSP with the rebuild:
+                # check it now, and go back to the previous configuration
+                # if it is incomplete (interlock-apply refuses it anyway).
+                if stack == "speakersafetyd" and not legacy_dsp_ready():
+                    restore_file(dropin, prior_dropin)
+                    subprocess.run(["nixos-rebuild", "switch"])
+                    say(f"restored previous {dropin} and rebuilt")
+                    return 1
             else:
                 say(
                     f'add `aurora.speakers.stack = "{stack}";` to your NixOS flake '
