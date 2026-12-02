@@ -266,6 +266,17 @@ class ChannelSiteTests(unittest.TestCase):
                            manifest=self.manifest({'kernel-aurora-core-7.3.0-49.fc44.aurora.aarch64.rpm': 'a' * 64}),
                            adopted_manifest=self.manifest({'kernel-aurora-core-7.3.0-49.fc44.aurora.aarch64.rpm': 'a' * 64}))
 
+    def test_four_distribution_train_uses_the_selected_fedora_release_and_pair(self):
+        for release in (44, 45):
+            tag = 'edge-20261202.1' if release == 44 else 'edge-f45-20261202.1'
+            record = self.record(tag)
+            record['schema_version'] = 3
+            record['distributions']['fedora']['release'] = release
+            with self.subTest(release=release):
+                self.assertEqual(site.edge_gate(record, tag, self.sources(), fedora=release), 'train')
+                with self.assertRaisesRegex(ValueError, 'pair'):
+                    site.edge_gate(record, tag, self.sources(mesa=dict(MESA, revision='5' * 40)), fedora=release)
+
     def test_the_adopted_train_snapshot_moves_the_edge_feed(self):
         self.assertEqual(site.edge_gate(self.record(), 'edge-20261121.1', self.sources()), 'train')
         with self.assertRaisesRegex(ValueError, 'pair'):

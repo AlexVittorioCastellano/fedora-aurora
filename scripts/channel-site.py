@@ -60,8 +60,8 @@ def edge_gate(record, tag, sources, adopted=None, fedora=44, manifest=None, adop
     """
     entry = ((record or {}).get('distributions') or {}).get('fedora') or {}
     version = (record or {}).get('schema_version')
-    release = entry.get('release') if version == 2 else 44
-    if (version not in (1, 2) or release != fedora
+    release = entry.get('release') if version in (2, 3) else 44
+    if (version not in (1, 2, 3) or release != fedora
             or entry.get('repository') != 'aurora-silicon/fedora-aurora' or not entry.get('snapshot')):
         raise ValueError(f'{tag}: there is no adopted Edge train for Fedora')
     if (sources or {}).get('packaged_sources') != record.get('pair'):
