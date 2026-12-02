@@ -1,8 +1,8 @@
 %global debug_package %{nil}
-%global commit 1ee10f7efb8b5b282f10a8c6322addfe2d606164
+%global commit 5c0d5fe1a222edac2ffad2face9c720a443b7c06
 Name: uboot-aurora
 Version: 2026.07
-Release: 15%{?dist}
+Release: 16%{?dist}
 Summary: Aurora U-Boot for Apple Silicon
 License: GPL-2.0-or-later
 URL: https://github.com/aurora-silicon/u-boot
@@ -17,7 +17,7 @@ BuildRequires: gcc make bc bison flex dtc python3 python3-pyelftools swig openss
 Aurora U-Boot for Apple Silicon. Built from the recorded Aurora source revision.
 
 %prep
-%autosetup -n u-boot-1ee10f7efb8b5b282f10a8c6322addfe2d606164
+%autosetup -n u-boot-5c0d5fe1a222edac2ffad2face9c720a443b7c06
 
 %build
 make O=build-aurora apple_m1_defconfig
@@ -33,6 +33,11 @@ install -Dm644 build-aurora/u-boot-nodtb.bin %{buildroot}/usr/lib/asahi-boot/u-b
 /usr/lib/asahi-boot/u-boot-nodtb.bin
 
 %changelog
+* Thu Dec 03 2026 Ryan Murray <ryan@aurorasilicon.org> - 2026.07-16
+- Track U-Boot aurora-wip at 5c0d5fe1 (u-boot#81): non-blocking xHCI
+  interrupt IN and clamped overdue EFI timers so GRUB does not stall with
+  USB HID devices attached.
+
 * Tue Dec 01 2026 Ryan Murray <ryan@aurorasilicon.org> - 2026.07-15
 - Track U-Boot aurora-wip at 1ee10f7e: bypass RTKit helper allocations ignore
   an apple,dma-range that does not cover RAM (u-boot#79). With Aura 1.0.0b18
