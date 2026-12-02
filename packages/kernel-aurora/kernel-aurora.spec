@@ -1,4 +1,4 @@
-%global commit 1155f138428134e549d1d918f0acfd1a37e3ec41
+%global commit 9177b2d474f8796f237c7429a0770ff55ca6e1cd
 %global krel %{version}-%{release}.aarch64
 %global debug_package %{nil}
 # modules_install signs every module (CONFIG_MODULE_SIG_ALL) after
@@ -187,9 +187,10 @@ fi
 
 %changelog
 * Wed Dec 02 2026 Ryan Murray <ryan@aurorasilicon.org> - 7.3.0-51
-- Pin aurora-silicon/linux main at 1155f138 (merge of linux#3907) for Edge:
-  carries linux#3886, which reverts linux#3668 and eb64ee5f (they reset the
-  M1 Pro/Max at s2idle), and linux#3907 (the M3 G16 GPU binds again).
+- Pin aurora-silicon/linux main at 9177b2d4 (merge of linux#3916), the
+  nightly freeze kernel. It carries linux#3886, which reverts linux#3668 and
+  eb64ee5f (they reset the M1 Pro/Max at s2idle), and linux#3907 (the M3
+  G16 GPU binds again).
   config and fedora.config are unchanged; olddefconfig leaves the new
   CONFIG_CPU_IDLE_GOV_TEO_DEFAULT unset.
 
