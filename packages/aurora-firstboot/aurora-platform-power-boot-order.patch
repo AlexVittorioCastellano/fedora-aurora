@@ -1,0 +1,45 @@
+From d156383130eac045d3d195c9891463c7098b1115 Mon Sep 17 00:00:00 2001
+From: Ryan Murray <ryan@aurorasilicon.org>
+Date: Tue, 24 Nov 2026 17:19:27 +1100
+Subject: [PATCH] power: let boot targets start before policy services
+
+The Fedora power-profiles-daemon unit starts after multi-user.target. Requiring the two policy services to start after the provider while multi-user.target waits for them creates an ordering cycle. Systemd drops both jobs even though neither unit becomes failed.
+
+Explicitly order the policy services after multi-user.target. The target still pulls them in, and each policy still waits for a profile provider when its start job is part of the boot transaction.
+
+Signed-off-by: Ryan Murray <ryan@aurorasilicon.org>
+---
+ power/aurora-power-budget.service | 4 +++-
+ power/aurora-power-modes.service  | 4 +++-
+ 2 files changed, 6 insertions(+), 2 deletions(-)
+
+diff --git a/power/aurora-power-budget.service b/power/aurora-power-budget.service
+index d4ec0e6..fcb2665 100644
+--- a/power/aurora-power-budget.service
++++ b/power/aurora-power-budget.service
+@@ -2,7 +2,9 @@
+ Description=CPU power budget for the power-saver profile (Apple silicon)
+ Documentation=https://github.com/aurora-silicon/aurora-platform/blob/main/power/README.md
+ ConditionPathExists=/sys/firmware/devicetree/base/cpus
+-After=tuned-ppd.service power-profiles-daemon.service
++# Let multi-user.target pull in this service without waiting for it.
++# The profile provider can start after that target.
++After=multi-user.target tuned-ppd.service power-profiles-daemon.service
+ 
+ [Service]
+ Type=simple
+diff --git a/power/aurora-power-modes.service b/power/aurora-power-modes.service
+index 1d67297..40e2272 100644
+--- a/power/aurora-power-modes.service
++++ b/power/aurora-power-modes.service
+@@ -2,7 +2,9 @@
+ Description=Power profile legs beyond the CPU budget, and Low Power Mode scheduling (Apple silicon)
+ Documentation=https://github.com/aurora-silicon/aurora-platform/blob/main/power/README.md
+ ConditionPathExists=/sys/firmware/devicetree/base/cpus
+-After=tuned-ppd.service power-profiles-daemon.service
++# Let multi-user.target pull in this service without waiting for it.
++# The profile provider can start after that target.
++After=multi-user.target tuned-ppd.service power-profiles-daemon.service
+ 
+ [Service]
+ Type=simple

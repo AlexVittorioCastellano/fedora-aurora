@@ -9,6 +9,10 @@ on:
       packages:
         description: Space-separated packages; empty builds the entire set
         default: ''
+      gcp_f44_candidate:
+        description: Build only the Fedora 44 Mesa and kernel candidates on the 32-vCPU pool
+        type: boolean
+        default: false
 permissions:
   contents: read
 defaults:
@@ -18,8 +22,57 @@ concurrency:
   group: rpm-${{ github.ref }}
   cancel-in-progress: false
 jobs:
+  gcp-f44-candidate:
+    if: >-
+      inputs.gcp_f44_candidate &&
+      github.repository == 'aurora-silicon/fedora-aurora' &&
+      (github.ref == 'refs/heads/main' || github.ref == vars.AURORA_FEDORA_GCP_CANDIDATE_REF)
+    name: F44 candidate (${{ matrix.package }})
+    runs-on:
+      group: aurora-gcp-arm64
+      labels: aurora-gcp-arm64
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        package: [mesa-aurora, kernel-aurora]
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Build Fedora 44 RPMs on the 32-vCPU pool
+        env:
+          PACKAGE: ${{ matrix.package }}
+        run: bash .github/ci/build-rpm-on-gcp.sh 44 "$PACKAGE" 2>&1 | tee build.log
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            out/rpms/*.rpm
+            out/srpms/*.rpm
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: rpm-${{ matrix.package }}
+          path: |
+            out/rpms/*.rpm
+            out/srpms/*.rpm
+            out/manifests/*.json
+            build.log
+          compression-level: 0
+          if-no-files-found: error
+
   plan:
-    runs-on: ubuntu-24.04
+    if: ${{ !inputs.gcp_f44_candidate }}
+    runs-on: ${{ vars.AURORA_FEDORA_GCP_ARM64 == 'on' && github.repository == 'aurora-silicon/fedora-aurora' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && 'aurora-gcp-arm64' || 'ubuntu-24.04' }}
+    # ci-plan.py diffs a push from the last successful main build, which it
+    # looks up in this workflow's run history.
+    permissions:
+      contents: read
+      actions: read
     outputs:
       full: ${{ steps.plan.outputs.full }}
       packages: ${{ steps.plan.outputs.packages }}
@@ -33,6 +86,8 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           python3 scripts/ci-plan.py >> "$GITHUB_OUTPUT"
       - id: matrix
@@ -66,7 +121,7 @@ jobs:
   rpm:
     needs: plan
     if: needs.plan.outputs.builds != '[]'
-    runs-on: ubuntu-24.04-arm
+    runs-on: ${{ vars.AURORA_FEDORA_GCP_ARM64 == 'on' && github.repository == 'aurora-silicon/fedora-aurora' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && contains(fromJSON('["mesa-aurora","kernel-aurora","aura"]'), matrix.package) && 'aurora-gcp-arm64' || 'ubuntu-24.04-arm' }}
     timeout-minutes: 180
     permissions:
       contents: read
@@ -82,12 +137,13 @@ jobs:
         with:
           persist-credentials: false
       - name: Prepare graphics build capacity
-        if: matrix.package == 'aurora-flatpak-gl' || matrix.package == 'mesa-aurora'
+        if: runner.environment == 'github-hosted' && (matrix.package == 'aurora-flatpak-gl' || matrix.package == 'mesa-aurora')
         run: |
           sudo rm -rf /usr/local/lib/android /opt/ghc /usr/share/dotnet
           df -h "$RUNNER_TEMP"
           test "$(df --output=avail -B1 "$RUNNER_TEMP" | tail -1)" -ge 21474836480
       - name: Build Fedora ${{ matrix.release }} RPMs natively
+        if: runner.environment == 'github-hosted'
         run: |
           set -euo pipefail
           # bubblewrap needs namespaces/mounts for the unprivileged GL builder.
@@ -106,6 +162,12 @@ jobs:
               fi
               AURORA_INSTALL_BUILDDEPS=1 AURORA_BUILD_JOBS=4 bash scripts/build-rpm "$1"
             ' build '${{ matrix.package }}' 2>&1 | tee build.log
+      - name: Build Fedora ${{ matrix.release }} RPMs on the 32-vCPU pool
+        if: runner.environment == 'self-hosted'
+        env:
+          RELEASE: ${{ matrix.release }}
+          PACKAGE: ${{ matrix.package }}
+        run: bash .github/ci/build-rpm-on-gcp.sh "$RELEASE" "$PACKAGE" 2>&1 | tee build.log
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always() && matrix.release == '45' && matrix.package == 'mutter'
         with:

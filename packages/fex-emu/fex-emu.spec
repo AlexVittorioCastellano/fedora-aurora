@@ -4,7 +4,7 @@
 # fex-emu.spec (f44, FEX 2604); the sysroot, its macros and the toolchain files
 # are Fedora's. The fork's submodules are pinned as extra sources in
 # sources.json at the gitlinks of %%{commit}.
-%global commit 0c08727ae4c0c30601c962d982d4864b77dd17a2
+%global commit d0165c3130ad38d3a0d9903fbec46b8cb07b2d8b
 %global shortcommit %(c=%{commit}; echo ${c:0:7})
 %global fex_describe FEX-%{version}-aurora-g%{shortcommit}
 %global steamtool %{_datadir}/steam/compatibilitytools.d/fex-aurora
@@ -19,7 +19,7 @@
 
 Name:       fex-emu
 Version:    2610
-Release:    7%{?dist}.aurora
+Release:    11%{?dist}.aurora
 Summary:    Fast usermode x86 and x86-64 emulator for ARM64
 
 # FEX itself is MIT, see below for the bundled libraries
@@ -297,9 +297,9 @@ grep -q '%{fex_describe}' %{buildroot}%{steamtool}/VERSIONS.txt
 LD_LIBRARY_PATH=%{buildroot}%{_libdir} %{buildroot}%{_bindir}/FEXGetConfig --version | tee version.txt
 grep -qx '%{fex_describe}' version.txt
 # FEX's own x86 handlers: FEX itself, which is handed the program open (O),
-# keeps its argv[0] (P) and takes its credentials (C).
+# keeps its argv[0] (P), stays fixed (F), and runs without C (caller credentials).
 for arch in x86 x86_64; do
-  grep -Eqx ":FEX-$arch:M:0:[^:]+:[^:]+:%{_bindir}/FEX:POCF" %{buildroot}%{_binfmtdir}/FEX-$arch.conf
+  grep -Eqx ":FEX-$arch:M:0:[^:]+:[^:]+:%{_bindir}/FEX:POF" %{buildroot}%{_binfmtdir}/FEX-$arch.conf
   # binfmt-dispatcher's handler of the same name registers nothing.
   test -z "$(grep -Ev '^(#.*)?$' %{buildroot}%{_sysconfdir}/binfmt.d/zz-binfmt-dispatcher-$arch.conf)"
 done
@@ -378,6 +378,19 @@ fi
 %endif
 
 %changelog
+* Mon Nov 30 2026 Ryan Murray <ryan@aurorasilicon.org> - 2610-11.aurora
+- Move to fex d0165c3130ad (fex#40: fold branch into tbz/tbnz).
+
+* Sat Nov 28 2026 Ryan Murray <ryan@aurorasilicon.org> - 2610-10
+- Refresh to aurora-silicon/fex 4f0c04b7 (secure execution config, binfmts without C flag, Apple APFLG ARM64EC RA, JIT/LookupCache/syscall fast paths).
+
+* Thu Nov 26 2026 DjDeveloperr <hey@djdev.me> - 2610-9.aurora
+- aurora-fex-rootfs: bind the guest graphics provider ro,nosuid,nodev, and remount
+  the bind with those options in place.
+
+* Wed Nov 25 2026 Ryan Murray <ryan@aurorasilicon.org> - 2610-8.aurora
+- Refresh to aurora-silicon/fex 05d26188.
+
 * Fri Nov 20 2026 Diljit Singh <hey@djdev.me> - 2610-7.aurora
 - Turn off binfmt-dispatcher's x86 handlers, which Fedora Asahi Remix
   installs, with same-named files in /etc/binfmt.d. They registered after

@@ -18,7 +18,6 @@ flip may carry the time of the last vertical blank), so
 presentation-time feedback tells clients they were not synchronized to
 the vertical blank.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  src/backends/native/meta-frame-native.c      |  15 +++
  src/backends/native/meta-frame-native.h      |   7 ++

@@ -33,7 +33,6 @@ Phases are sync events from the test on the client's own connection, so
 an event logged as locked was sent after the compositor held the lock.
 Export the screen cast window functions the test calls.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  src/backends/meta-screen-cast-window.h        |   7 +
  src/tests/meson.build                         |   1 +

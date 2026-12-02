@@ -11,16 +11,17 @@
 
 Name:           gnome-settings-daemon
 Version:        51.1
-Release:        1%{?dist}.aurora2
+Release:        1%{?dist}.aurora3
 Summary:        The daemon sharing settings from GNOME to GTK+/KDE applications
 
 License:        GPL-2.0-or-later AND LGPL-2.1-or-later
 URL:            https://gitlab.gnome.org/GNOME/gnome-settings-daemon
 Source0:        https://download.gnome.org/sources/%{name}/%{gnome_major_version}/%{name}-%{gnome_tarball_version}.tar.xz
 
-# Aurora: ambient white point (colour plugin), on by default where a light
-# sensor reports colour
+# Aurora: ambient white point (colour plugin), on by default when a colour sensor is present
 Patch0:         0001-color-ambient-white-point.patch
+# Aurora: normalize ambient brightness baseline to neutral 50% (fixes reboot ratchet & 0% floor)
+Patch1:         0002-power-Normalize-ambient-brightness-to-neutral-50-percent.patch
 
 # gsetting overrides for RHEL in general
 Source1:    	org.gnome.settings-daemon.plugins.housekeeping.gschema.override
@@ -207,12 +208,16 @@ cp %{SOURCE1} %{SOURCE100} $RPM_BUILD_ROOT%{_datadir}/glib-2.0/schemas
 %endif
 
 %changelog
-* Mon Nov 23 2026 Ryan Murray <ryan@aurorasilicon.org> - 51.1-1.aurora2
-- Turn the ambient white point on by default. The colour plugin claims the
-  light sensor for it only when an IIO device has the in_colortemp_input
-  channel, so a light sensor without colour is left alone
-- AmbientWhitePointAvailable is true as soon as such a sensor and a
-  compositor with Night Light are present, before the first reading
+* Wed Dec 02 2026 Ryan Murray <ryan@aurorasilicon.org> - 51.1-1.aurora3
+- Enable ambient white point by default and claim the light sensor only when
+  an IIO in_colortemp_input channel is present.
+- Run ambient-service-test against a single GTestDBus instance to avoid
+  cross-test system-bus teardown races.
+
+* Wed Nov 25 2026 Ryan Murray <ryan@aurorasilicon.org> - 51.1-1.aurora2
+- Normalize power plugin ambient brightness baseline to neutral 50% (factor
+  2.0) and reset the accumulator on re-normalization so constant room light
+  does not ratchet brightness across reboots or floor the 0% slider.
 
 * Wed Nov 11 2026 Ryan Murray <ryan@aurorasilicon.org> - 51.1-1.aurora1
 - Fedora 45: rebase the opt-in ambient white point onto GNOME 51.1

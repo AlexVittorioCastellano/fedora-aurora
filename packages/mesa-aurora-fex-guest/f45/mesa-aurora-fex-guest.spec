@@ -11,9 +11,9 @@
 #            --define 'host_release 0.12.aurora.borealis.<12-hex>%%{?dist}' ...
 # Both lines provide mesa-dri-drivers and mesa-vulkan-drivers at their own
 # version-release, which is what this package requires.
-%{!?commit:%global commit d4ad4a4dce6d1d23ecd897d6d73fadf9ab618614}
+%{!?commit:%global commit 8a40c215dec997ec05baf49cd70279cc30849ab6}
 %{!?host_version:%global host_version 26.3.0}
-%{!?host_release:%global host_release 30%{?dist}.aurora}
+%{!?host_release:%global host_release 37%{?dist}.aurora}
 %{!?host_epoch:%global host_epoch 1}
 %global debug_package %{nil}
 # Fedora's x86_64 build flags carry -m64 and would turn the i686 build into a
@@ -38,6 +38,7 @@ URL: https://github.com/aurora-silicon/mesa
 Source0: mesa-aurora-fex-guest-%{commit}.tar.gz
 Source1: aurora-fex-mesa.service
 Source2: 80-aurora-fex-mesa.preset
+Patch0: 0001-radv-amdgpu-pad-page-cpu-page-size.patch
 # The payload is x86 code for an aarch64 host: it is built on an x86_64 builder
 # (Fedora multilib for i686) and shipped as noarch with automatic dependencies off.
 #
@@ -94,7 +95,7 @@ guest Mesa with no Apple G17P support and every GPU job they submit is rejected.
 
 %prep
 [ "$(uname -m)" = x86_64 ] || { echo 'mesa-aurora-fex-guest must be built on x86_64 (it ships x86 code)' >&2; exit 1; }
-%autosetup -n mesa-%{commit}
+%autosetup -n mesa-%{commit} -p1
 
 %build
 # rpm points PKG_CONFIG_PATH at the noarch %%{_libdir} (/usr/lib), which holds the
@@ -102,7 +103,8 @@ guest Mesa with no Apple G17P support and every GPU job they submit is rejected.
 unset PKG_CONFIG_PATH
 export MESA_GIT_SHA1_OVERRIDE=%{commit}
 common=(--prefix=/usr --buildtype=release -Db_ndebug=true --wrap-mode=nodownload
-  -Dplatforms=x11,wayland -Dgallium-drivers=asahi,zink,softpipe -Dvulkan-drivers=asahi
+  -Dplatforms=x11,wayland -Dgallium-drivers=asahi,radeonsi,r600,r300,iris,crocus,nouveau,zink,softpipe -Dvulkan-drivers=asahi,amd,intel,intel_hasvk
+  -Damd-use-llvm=false -Ddraw-use-llvm=false
   -Dvulkan-layers= -Dglx=dri -Degl=enabled -Dgbm=enabled -Dgles1=disabled -Dgles2=enabled -Dopengl=true
   -Dglvnd=enabled -Dgallium-rusticl=false -Dtools= -Dbuild-tests=false
   -Dvalgrind=disabled -Dvideo-codecs= -Dmicrosoft-clc=disabled -Dlibunwind=disabled -Dlmsensors=disabled)

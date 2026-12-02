@@ -16,16 +16,18 @@
 
 Name:           gnome-control-center
 Version:        51.1
-Release:        1%{?dist}.aurora1
+Release:        1%{?dist}.aurora2
 Summary:        Utilities to configure the GNOME desktop
 
 License:        GPL-2.0-or-later AND CC0-1.0
 URL:            https://gitlab.gnome.org/GNOME/gnome-control-center/
 Source0:        https://download.gnome.org/sources/%{name}/%{gnome_major_version}/%{name}-%{gnome_tarball_version}.tar.xz
 
-# Aurora: switch for gnome-settings-daemon's ambient white point on the
-# Night Light page, shown where a light sensor reports colour
+# Aurora: Night Light switch for the ambient white point
 Patch0:         0001-display-ambient-white-point-switch.patch
+
+# Aurora: touchpad scroll speed slider (org.gnome.desktop.peripherals.touchpad scroll-speed)
+Patch1:         0002-mouse-Add-a-touchpad-scroll-speed-slider.patch
 
 %gnome_check_version
 
@@ -226,7 +228,11 @@ rm -rf $RPM_BUILD_ROOT%{_datadir}/gnome/cursor-fonts
 %dir %{_datadir}/gnome/wm-properties
 
 %changelog
-* Mon Nov 23 2026 Ryan Murray <ryan@aurorasilicon.org> - 51.1-1.aurora1
-- Night Light page: add a switch for gnome-settings-daemon's ambient white
-  point, shown when a light sensor reports the colour of the light
+* Wed Dec 02 2026 Ryan Murray <ryan@aurorasilicon.org> - 51.1-1.aurora2
+- Add an "Adapt to Ambient Light" switch on the Displays Night Light page,
+  shown when a light sensor reports colour.
+
+* Wed Nov 25 2026 Ryan Murray <ryan@aurorasilicon.org> - 51.1-1.aurora1
+- Add a Scroll Speed slider to the Touchpad page (touchpad scroll-speed
+  key, applied by Mutter); the row shows only when the schema has the key
 - Earlier history is in Fedora dist-git rpms/gnome-control-center (f45, 8ef90c3)

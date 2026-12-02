@@ -1,22 +1,34 @@
-name: Publish a signed Fedora 44 Edge snapshot
-# An Edge snapshot is a Testing snapshot whose kernel and Mesa packages are the
-# exact signed RPMs of one aurora-edge pair (edge-f44-sign-rpms.yml). Publishing
-# serves nothing: the Edge feed moves only with the adopted aurora-distributions
-# Edge train (deploy-snapshot.yml channel=edge).
+name: Publish a signed Fedora Edge snapshot
+# Both Fedora 44 and 45 publish from an authenticated signed Testing snapshot
+# carrying the selected Linux main and Mesa aurora-wip pair (leaving signing-run
+# empty). Fedora 44 also retains optional legacy signed RPM overlay inputs:
+# newly selected pairs require linux-publication (RUN_ID/ATTEMPT), while
+# omitting linux-publication is permitted only for a same-pair userspace
+# refresh bound to the currently adopted schema-v1 Fedora 44 overlay and its
+# signed kernel/Mesa manifest digests.
 on:
   workflow_dispatch:
     inputs:
+      linux-publication:
+        description: Successful Linux Edge kernel-release run ID and attempt (RUN_ID/ATTEMPT). Required for every newly selected pair; omit only for a same-pair refresh of an adopted v1 F44 overlay
+        required: false
+        default: ''
+      fedora-release:
+        description: Fedora release of the signed Edge snapshot
+        type: choice
+        options: ['44', '45']
+        default: '44'
       signing-run:
-        description: Successful edge-f44-sign-rpms.yml run on main (sign=true) holding the Edge RPMs
-        required: true
+        description: Optional Fedora 44 legacy edge-f44-sign-rpms.yml run on main; leave empty to publish from the signed Testing snapshot
+        default: ''
       mesa-signing-run:
         description: Optional edge-f44-sign-mesa-replacement.yml run on main whose Mesa replaces the signing run's
         default: ''
       base-release:
-        description: Testing snapshot (testing-YYYYMMDD.N) supplying every other package
+        description: Signed Testing snapshot of the selected Fedora release
         required: true
       release-tag:
-        description: Optional new tag. Empty creates edge-YYYYMMDD.N
+        description: Optional new tag. Defaults to edge-YYYYMMDD.N or edge-f45-YYYYMMDD.N
         default: ''
 permissions: {}
 defaults:
@@ -26,8 +38,8 @@ concurrency:
   group: repository-publication-edge
   cancel-in-progress: false
 env:
-  FEDORA_RELEASE: '44'
-  FEDORA_IMAGE: registry.fedoraproject.org/fedora:44@sha256:b96f024cecbe9515eb049107d2856e7ad923f7aac09a3c90e7a0d52a46fa3454
+  FEDORA_RELEASE: ${{ inputs.fedora-release }}
+  FEDORA_IMAGE: ${{ inputs.fedora-release == '45' && 'registry.fedoraproject.org/fedora:45' || 'registry.fedoraproject.org/fedora:44@sha256:b96f024cecbe9515eb049107d2856e7ad923f7aac09a3c90e7a0d52a46fa3454' }}
 jobs:
   collect:
     if: github.repository == 'aurora-silicon/fedora-aurora' && github.ref == 'refs/heads/main'
@@ -40,6 +52,8 @@ jobs:
     outputs:
       tag: ${{ steps.tag.outputs.tag }}
       digest: ${{ steps.candidate.outputs.digest }}
+      signed-base: ${{ steps.tag.outputs.signed-base }}
+      legacy-refresh: ${{ steps.tag.outputs.legacy-refresh }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -51,19 +65,45 @@ jobs:
           RELEASE_TAG: ${{ inputs.release-tag }}
           BASE_RELEASE: ${{ inputs.base-release }}
           SIGNING_RUN: ${{ inputs.signing-run }}
+          MESA_SIGNING_RUN: ${{ inputs.mesa-signing-run }}
+          LINUX_PUBLICATION: ${{ inputs.linux-publication }}
         run: |
           set -euo pipefail
-          [[ $SIGNING_RUN =~ ^[1-9][0-9]*$ ]]
-          python3 -c 'import os,sys; sys.path.insert(0,"scripts"); import fedoralib; fedoralib.snapshot(os.environ["BASE_RELEASE"], 44)'
-          if [[ -z $RELEASE_TAG ]]; then
-            RELEASE_TAG=$(git tag --list 'edge-*' | python3 scripts/next-tag.py edge-)
+          legacy_refresh=false
+          if [[ $FEDORA_RELEASE == 44 ]]; then
+            if [[ -n $SIGNING_RUN ]]; then
+              [[ $SIGNING_RUN =~ ^[1-9][0-9]*$ ]]
+              signed_base=false
+              if [[ -z $LINUX_PUBLICATION ]]; then
+                legacy_refresh=true
+              else
+                [[ $LINUX_PUBLICATION =~ ^[1-9][0-9]*/[1-9][0-9]*$ ]]
+              fi
+            else
+              [[ -z $MESA_SIGNING_RUN ]]
+              [[ $LINUX_PUBLICATION =~ ^[1-9][0-9]*/[1-9][0-9]*$ ]]
+              signed_base=true
+            fi
+            prefix=edge-
+          elif [[ $FEDORA_RELEASE == 45 ]]; then
+            [[ -z $SIGNING_RUN && -z $MESA_SIGNING_RUN ]]
+            [[ $LINUX_PUBLICATION =~ ^[1-9][0-9]*/[1-9][0-9]*$ ]]
+            signed_base=true
+            prefix=edge-f45-
+          else
+            exit 2
           fi
-          python3 -c 'import os,sys; sys.path.insert(0,"scripts"); import edgelib; edgelib.snapshot(os.environ["RELEASE_TAG"])'
+          python3 -c 'import os,sys; sys.path.insert(0,"scripts"); import fedoralib; fedoralib.snapshot(os.environ["BASE_RELEASE"], os.environ["FEDORA_RELEASE"])'
+          if [[ -z $RELEASE_TAG ]]; then
+            RELEASE_TAG=$(git tag --list "$prefix*" | python3 scripts/next-tag.py "$prefix")
+          fi
+          python3 -c 'import os,sys; sys.path.insert(0,"scripts"); import edgelib; edgelib.snapshot(os.environ["RELEASE_TAG"], os.environ["FEDORA_RELEASE"])'
           if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "Release $RELEASE_TAG already exists" >&2; exit 1
           fi
-          echo "tag=$RELEASE_TAG" >> "$GITHUB_OUTPUT"
+          printf 'tag=%s\nsigned-base=%s\nlegacy-refresh=%s\n' "$RELEASE_TAG" "$signed_base" "$legacy_refresh" >> "$GITHUB_OUTPUT"
       - name: Authenticate the signed Edge RPMs and their packaged sources
+        if: steps.tag.outputs.signed-base != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           SIGNING_RUN: ${{ inputs.signing-run }}
@@ -77,7 +117,7 @@ jobs:
           for subject in signed/equivalence.json signed/rpms/*.rpm; do
             gh attestation verify "$subject" --repo "$GITHUB_REPOSITORY" \
               --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/edge-f44-sign-rpms.yml" \
-              --source-digest "$head" --deny-self-hosted-runners
+              --source-ref refs/heads/main --source-digest "$head" --deny-self-hosted-runners
           done
           # The attestation covers only the RPMs and equivalence.json: read the package run
           # from the API by its id, never from the artifact's own build-run.json.
@@ -89,18 +129,8 @@ jobs:
           [[ $package_head == "$(jq -r .head_sha signed/build-run.json)" ]]
           gh api "repos/$GITHUB_REPOSITORY/contents/sources.json?ref=$package_head" \
             -H 'Accept: application/vnd.github.raw+json' > edge-build-sources.json
-          linux=$(jq -r '.["kernel-aurora"].commit' edge-build-sources.json)
-          mesa=$(jq -r '.["mesa-aurora"].commit' edge-build-sources.json)
-          for pair in "linux $linux" "mesa $mesa"; do
-            read -r name revision <<< "$pair"
-            [[ $revision =~ ^[0-9a-f]{40}$ ]]
-            gh api "repos/aurora-silicon/$name/compare/$revision...aurora-edge" --jq .status | grep -Eqx 'ahead|identical'
-          done
-          jq -n --arg linux "$(gh api "repos/aurora-silicon/linux/git/commits/$linux" --jq .tree.sha)" \
-                --arg mesa "$(gh api "repos/aurora-silicon/mesa/git/commits/$mesa" --jq .tree.sha)" \
-                '{linux: $linux, mesa: $mesa}' > edge-trees.json
       - name: Authenticate the Mesa replacement signer
-        if: inputs.mesa-signing-run != ''
+        if: steps.tag.outputs.signed-base != 'true' && inputs.mesa-signing-run != ''
         env:
           GH_TOKEN: ${{ github.token }}
           MESA_SIGNING_RUN: ${{ inputs.mesa-signing-run }}
@@ -117,7 +147,7 @@ jobs:
           for subject in signed-mesa/equivalence.json signed-mesa/rpms/*.rpm; do
             gh attestation verify "$subject" --repo "$GITHUB_REPOSITORY" \
               --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/edge-f44-sign-mesa-replacement.yml" \
-              --source-digest "$head" --deny-self-hosted-runners
+              --source-ref refs/heads/main --source-digest "$head" --deny-self-hosted-runners
           done
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$(jq -r .id signed-mesa/build-run.json)" > mesa-package-run.json
           jq -e '.conclusion=="success" and .path==".github/workflows/rpms.yml"
@@ -127,53 +157,200 @@ jobs:
           [[ $package_head == "$(jq -r .head_sha signed-mesa/build-run.json)" ]]
           gh api "repos/$GITHUB_REPOSITORY/contents/sources.json?ref=$package_head" \
             -H 'Accept: application/vnd.github.raw+json' > edge-mesa-sources.json
-          mesa=$(jq -r '.["mesa-aurora"].commit' edge-mesa-sources.json)
-          [[ $mesa =~ ^[0-9a-f]{40}$ ]]
-          gh api "repos/aurora-silicon/mesa/compare/$mesa...aurora-edge" --jq .status | grep -Eqx 'ahead|identical'
-          jq --arg mesa "$(gh api "repos/aurora-silicon/mesa/git/commits/$mesa" --jq .tree.sha)" '.mesa = $mesa' \
-            edge-trees.json > edge-trees.next && mv edge-trees.next edge-trees.json
           echo "MESA_ARGS=--mesa-edge signed-mesa/rpms --mesa-sources edge-mesa-sources.json --mesa-signing-run $MESA_SIGNING_RUN" >> "$GITHUB_ENV"
       - name: Authenticate the Testing base snapshot
         env:
           GH_TOKEN: ${{ github.token }}
           BASE_RELEASE: ${{ inputs.base-release }}
+          SIGNED_BASE: ${{ steps.tag.outputs.signed-base }}
         run: |
           set -euo pipefail
+          build_args=()
+          if [[ $SIGNED_BASE == true ]]; then build_args+=(--pattern builds.json); fi
           gh release download "$BASE_RELEASE" --repo "$GITHUB_REPOSITORY" --dir base \
-            --pattern '*.rpm' --pattern manifest.json --pattern SHA256SUMS
+            --pattern '*.rpm' --pattern manifest.json --pattern SHA256SUMS "${build_args[@]}"
+          provenance=(--source-ref refs/heads/main)
+          if [[ $SIGNED_BASE == true ]]; then
+            base_commit=$(jq -er '.publishing_commit' base/builds.json)
+            [[ $base_commit =~ ^[0-9a-f]{40}$ ]]
+            provenance+=(--source-digest "$base_commit")
+          fi
           gh attestation verify base/manifest.json --repo "$GITHUB_REPOSITORY" \
             --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/publish.yml" \
-            --deny-self-hosted-runners --format json > base-attestation.json
-          python3 - <<'PY'
-          import json
+            "${provenance[@]}" --deny-self-hosted-runners --format json > base-attestation.json
+          python3 - "$BASE_RELEASE" "$GITHUB_REPOSITORY" "$FEDORA_RELEASE" <<'PY'
+          import json, sys
           from pathlib import Path
+          sys.path.insert(0, 'scripts')
+          import edgelib, fedoralib
+          base_tag, repo, fedora = sys.argv[1], sys.argv[2], int(sys.argv[3])
+          fedoralib.snapshot(base_tag, fedora)
           listed = {}
           for line in Path('base/SHA256SUMS').read_text().splitlines():
               digest, name = line.split(maxsplit=1)
               listed[name.lstrip('*')] = digest
-          subjects = {(s['name'], s['digest']['sha256']) for v in json.load(open('base-attestation.json'))
-                      for s in v['verificationResult']['statement']['subject']}
-          if not set(listed.items()) <= subjects:
-              raise ValueError('the base snapshot attestation does not cover every asset')
+          if not {rpm.name for rpm in Path('base').glob('*.rpm')} <= listed.keys():
+              raise ValueError('a downloaded base RPM is outside the attested checksums')
+          edgelib.verify_single_attestation(
+              json.load(open('base-attestation.json')),
+              listed,
+              source_ref='refs/heads/main',
+          )
+          manifest = json.loads(Path('base/manifest.json').read_text())
+          expected_fpr = Path('keys/fingerprint.txt').read_text().strip()
+          if (manifest.get('channel') != 'testing' or manifest.get('fedora') != fedora
+                  or manifest.get('architecture') != 'aarch64' or manifest.get('dry_run') is not False
+                  or manifest.get('signing_key') != expected_fpr):
+              raise ValueError('the Testing base manifest does not match the expected release or signing key')
+          edgelib.verify_asset_base(manifest.get('asset_base'), base_tag, repository=repo)
+          edgelib.verify_binary_inventory(Path('base'), manifest, listed)
           PY
           (cd base && sha256sum --strict --ignore-missing -c SHA256SUMS)
+          if [[ $SIGNED_BASE == true ]]; then
+            python3 scripts/verify-edge-base.py base --fedora-release "$FEDORA_RELEASE" \
+              --tag "$BASE_RELEASE" --repository "$GITHUB_REPOSITORY" > base-publication.json
+            mkdir "$RUNNER_TEMP/edge-base-source"
+            git fetch --no-tags --depth 1 origin "$base_commit"
+            git archive "$base_commit" sources.json packages | tar -xf - -C "$RUNNER_TEMP/edge-base-source"
+            python3 - "$RUNNER_TEMP/edge-base-source" "$FEDORA_RELEASE" <<'PY' > edge-build-sources.json
+          import json, sys
+          sys.path.insert(0, 'scripts')
+          import fedoralib
+          print(json.dumps(fedoralib.sources(sys.argv[1], int(sys.argv[2]))))
+          PY
+          fi
+      - id: packaged-sources
+        name: Read the packaged Linux and Mesa revisions
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          linux=$(jq -r '.["kernel-aurora"].commit' edge-build-sources.json)
+          mesa_sources=edge-build-sources.json
+          [[ ! -f edge-mesa-sources.json ]] || mesa_sources=edge-mesa-sources.json
+          mesa=$(jq -r '.["mesa-aurora"].commit' "$mesa_sources")
+          [[ $linux =~ ^[0-9a-f]{40}$ && $mesa =~ ^[0-9a-f]{40}$ ]]
+          printf 'linux=%s\nmesa=%s\n' "$linux" "$mesa" >> "$GITHUB_OUTPUT"
+      - name: Authenticate the adopted v1 Fedora 44 Edge train for same-pair refresh
+        if: steps.tag.outputs.legacy-refresh == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LINUX: ${{ steps.packaged-sources.outputs.linux }}
+          MESA: ${{ steps.packaged-sources.outputs.mesa }}
+        run: |
+          set -euo pipefail
+          gh api 'repos/aurora-silicon/aurora-distributions/contents/site/installer/edge-train.json?ref=main' \
+            -H 'Accept: application/vnd.github.raw' > adopted-train.json
+          adopted_tag=$(jq -er 'select(.schema_version == 1 and .distributions.fedora.repository == "aurora-silicon/fedora-aurora") | .distributions.fedora.snapshot' adopted-train.json)
+          python3 -c 'import sys; sys.path.insert(0,"scripts"); import edgelib; edgelib.snapshot(sys.argv[1], 44)' "$adopted_tag"
+          gh release download "$adopted_tag" --repo "$GITHUB_REPOSITORY" --dir adopted-snapshot \
+            --pattern 'repository-metadata-*' --pattern edge-sources.json --pattern SHA256SUMS
+          gh attestation verify "adopted-snapshot/repository-metadata-$adopted_tag.tar.gz" --repo "$GITHUB_REPOSITORY" \
+            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/publish-edge.yml" \
+            --source-ref refs/heads/main --deny-self-hosted-runners --format json > adopted-attestation.json
+          python3 - "$adopted_tag" <<'PY'
+          import hashlib, json, sys
+          from pathlib import Path
+          sys.path.insert(0, 'scripts')
+          import edgelib
+          tag = sys.argv[1]
+          directory = Path('adopted-snapshot')
+          listed = {}
+          for line in (directory / 'SHA256SUMS').read_text().splitlines():
+              digest, name = line.split(maxsplit=1)
+              listed[name.lstrip('*')] = digest
+          required = [f'repository-metadata-{tag}.tar.gz', f'repository-metadata-{tag}.tar.gz.asc', 'edge-sources.json']
+          expected = {}
+          for name in required:
+              path = directory / name
+              if path.is_symlink() or not path.is_file():
+                  raise ValueError(f'missing adopted snapshot asset: {name}')
+              with path.open('rb') as stream:
+                  actual = hashlib.file_digest(stream, 'sha256').hexdigest()
+              if listed.get(name) != actual:
+                  raise ValueError(f'adopted snapshot asset differs from SHA256SUMS: {name}')
+              expected[name] = actual
+          edgelib.verify_single_attestation(
+              json.loads(Path('adopted-attestation.json').read_text()),
+              expected,
+              source_ref='refs/heads/main',
+          )
+          PY
+          export GNUPGHOME="$RUNNER_TEMP/adopted-gnupg"
+          mkdir -m 0700 "$GNUPGHOME"
+          gpg --batch --import keys/RPM-GPG-KEY-aurora
+          gpg --batch --verify "adopted-snapshot/repository-metadata-$adopted_tag.tar.gz.asc" \
+            "adopted-snapshot/repository-metadata-$adopted_tag.tar.gz"
+          mkdir -p adopted-extracted
+          python3 - "adopted-snapshot/repository-metadata-$adopted_tag.tar.gz" adopted-extracted <<'PY'
+          import sys, tarfile
+          with tarfile.open(sys.argv[1]) as bundle:
+              bundle.extractall(sys.argv[2], filter='data')
+          PY
+          gpg --batch --verify adopted-extracted/44/edge/aarch64/repodata/repomd.xml.asc \
+            adopted-extracted/44/edge/aarch64/repodata/repomd.xml
+          jq -e --arg tag "$adopted_tag" --arg repo "$GITHUB_REPOSITORY" --arg fpr "$(cat keys/fingerprint.txt)" \
+            '.channel == "edge" and .fedora == 44 and .dry_run != true and .signing_key == $fpr
+             and .asset_base == ("https://github.com/" + $repo + "/releases/download/" + $tag)' \
+            adopted-extracted/44/edge/aarch64/manifest.json
+          cp adopted-snapshot/edge-sources.json adopted-sources.json
+          cp adopted-extracted/44/edge/aarch64/manifest.json adopted-manifest.json
+          jq -n --arg linux "$(gh api "repos/aurora-silicon/linux/git/commits/$LINUX" --jq .tree.sha)" \
+                --arg mesa "$(gh api "repos/aurora-silicon/mesa/git/commits/$MESA" --jq .tree.sha)" \
+                '{linux: $linux, mesa: $mesa}' > edge-trees.json
+      - id: linux-publication
+        if: steps.tag.outputs.legacy-refresh != 'true'
+        uses: aurora-silicon/linux/.github/actions/verify-edge-source@5d340223ef75e9fcb691e83c54bcf1c82dd3973e
+        with:
+          revision: ${{ steps.packaged-sources.outputs.linux }}
+          publication: ${{ inputs.linux-publication }}
+          token: ${{ github.token }}
+      - name: Verify Mesa ancestry and record the packaged source trees
+        if: steps.tag.outputs.legacy-refresh != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LINUX: ${{ steps.packaged-sources.outputs.linux }}
+          MESA: ${{ steps.packaged-sources.outputs.mesa }}
+          LINUX_SOURCE_SHA256: ${{ steps.linux-publication.outputs.source-sha256 }}
+        run: |
+          set -euo pipefail
+          linux=$LINUX mesa=$MESA
+          [[ $LINUX_SOURCE_SHA256 =~ ^[0-9a-f]{64}$ ]]
+          mesa_repo=aurora-silicon/mesa
+          [[ $(gh api "repos/$mesa_repo" --jq .default_branch) == aurora-wip ]]
+          mesa_tip=$(gh api "repos/$mesa_repo/git/ref/heads/aurora-wip" --jq .object.sha)
+          [[ $mesa_tip =~ ^[0-9a-f]{40}$ ]]
+          gh api "repos/$mesa_repo/compare/$mesa...$mesa_tip" --jq .status | grep -Eqx 'ahead|identical'
+          jq -n --arg linux "$(gh api "repos/aurora-silicon/linux/git/commits/$linux" --jq .tree.sha)" \
+                --arg mesa "$(gh api "repos/aurora-silicon/mesa/git/commits/$mesa" --jq .tree.sha)" \
+                --arg linux_release_sha256 "$LINUX_SOURCE_SHA256" \
+                '{linux: $linux, mesa: $mesa, linux_release_sha256: $linux_release_sha256}' > edge-trees.json
       - id: candidate
         name: Assemble the Edge snapshot from verified, signed RPMs
         env:
           BASE_RELEASE: ${{ inputs.base-release }}
           SIGNING_RUN: ${{ inputs.signing-run }}
+          SIGNED_BASE: ${{ steps.tag.outputs.signed-base }}
+          LEGACY_REFRESH: ${{ steps.tag.outputs.legacy-refresh }}
         run: |
           set -euo pipefail
-          docker run --rm -e BASE_RELEASE -e SIGNING_RUN -e MESA_ARGS -v "$PWD:/src" -w /src "$FEDORA_IMAGE" bash -euo pipefail -c '
+          docker run --rm -e FEDORA_RELEASE -e BASE_RELEASE -e SIGNING_RUN -e SIGNED_BASE -e LEGACY_REFRESH -e MESA_ARGS -v "$PWD:/src" -w /src "$FEDORA_IMAGE" bash -euo pipefail -c '
             dnf install -y python3 rpm
-            rpmkeys --import keys/RPM-GPG-KEY-aurora
-            for rpm in base/*.rpm signed/rpms/*.rpm signed-mesa/rpms/*.rpm; do
-              [[ -e $rpm ]] || continue
-              [[ $(rpmkeys --checksig "$rpm") == *"digests signatures OK"* ]] || { echo "unsigned: $rpm" >&2; exit 1; }
-            done
-            python3 scripts/edge-snapshot.py --base base --edge signed/rpms --sources edge-build-sources.json \
+            shopt -s nullglob
+            rpms=(base/*.rpm signed/rpms/*.rpm signed-mesa/rpms/*.rpm)
+            python3 scripts/rpmtrust.py --key keys/RPM-GPG-KEY-aurora --fingerprint-file keys/fingerprint.txt \
+              --skip-source "${rpms[@]}"
+            if [[ $SIGNED_BASE == true ]]; then
+              mode=(--signed-base --base-record base-publication.json)
+            else
+              mode=(--edge signed/rpms --signing-run "$SIGNING_RUN")
+              if [[ $LEGACY_REFRESH == true ]]; then
+                mode+=(--adopted-train adopted-train.json --adopted-sources adopted-sources.json --adopted-manifest adopted-manifest.json)
+              fi
+            fi
+            python3 scripts/edge-snapshot.py --base base "${mode[@]}" --sources edge-build-sources.json \
               --trees edge-trees.json --record candidate/edge-sources.json --output candidate/complete-rpms \
-              --base-release "$BASE_RELEASE" --signing-run "$SIGNING_RUN" ${MESA_ARGS:-}
+              --base-release "$BASE_RELEASE" ${MESA_ARGS:-}
             # The base keeps its other packages as they are, so an Edge kernel or Mesa
             # whose Requires they do not satisfy would be skipped by dnf: refuse it.
             bash scripts/check-repository-closure candidate/complete-rpms
@@ -222,8 +399,8 @@ jobs:
           set -euo pipefail
           jq -n '{key: env.FEDORA_RPM_SIGNING_KEY, passphrase: env.FEDORA_RPM_SIGNING_PASSPHRASE}' |
             docker run --rm -i --network none -v "$PWD:/src" -w /src aurora-signer \
-              python3 scripts/sign-repository.py --fedora-release 44 --channel edge --credentials-stdin \
-                --rpms candidate/complete-rpms --output site --snapshot "$RELEASE_TAG" \
+              python3 scripts/sign-repository.py --fedora-release "$FEDORA_RELEASE" --channel edge --credentials-stdin \
+                --presigned-rpms --rpms candidate/complete-rpms --output site --snapshot "$RELEASE_TAG" \
                 --asset-base "https://github.com/$GITHUB_REPOSITORY/releases/download/$RELEASE_TAG"
           sudo chown -R "$(id -u):$(id -g)" site
           cp candidate/edge-sources.json site/
@@ -250,24 +427,47 @@ jobs:
           name: signed-edge-snapshot
           path: site
       - name: Verify every signature against the committed key
+        env:
+          SIGNED_BASE: ${{ needs.collect.outputs.signed-base }}
+          LEGACY_REFRESH: ${{ needs.collect.outputs.legacy-refresh }}
         run: |
           set -euo pipefail
-          docker run --rm -v "$PWD:/src" -w /src "$FEDORA_IMAGE" bash -euo pipefail -c '
-            rpmkeys --import keys/RPM-GPG-KEY-aurora
-            for rpm in site/44/edge/aarch64/*.rpm; do
-              [[ $(rpmkeys --checksig "$rpm") == *"digests signatures OK"* ]] || { echo "unsigned: $rpm" >&2; exit 1; }
-            done
+          docker run --rm -e FEDORA_RELEASE -v "$PWD:/src" -w /src "$FEDORA_IMAGE" bash -euo pipefail -c '
+            dnf install -y python3 >/dev/null
+            python3 scripts/rpmtrust.py --key keys/RPM-GPG-KEY-aurora --fingerprint-file keys/fingerprint.txt \
+              site/"$FEDORA_RELEASE"/edge/aarch64/*.rpm
           '
           export GNUPGHOME="$RUNNER_TEMP/verify"
           mkdir -m 0700 "$GNUPGHOME"
           gpg --batch --import keys/RPM-GPG-KEY-aurora
-          gpg --batch --verify site/44/edge/aarch64/repodata/repomd.xml.asc site/44/edge/aarch64/repodata/repomd.xml
+          repository="site/$FEDORA_RELEASE/edge/aarch64"
+          gpg --batch --verify "$repository/repodata/repomd.xml.asc" "$repository/repodata/repomd.xml"
           for archive in site/repository-metadata-*.tar.gz; do gpg --batch --verify "$archive.asc" "$archive"; done
-          jq -e '.dry_run != true and .channel == "edge" and .signing_key == $fpr' --arg fpr "$(cat keys/fingerprint.txt)" \
-            site/44/edge/aarch64/manifest.json
-          jq -e '.schema == 1 and .channel == "edge"' site/edge-sources.json
+          jq -e '.dry_run != true and .channel == "edge" and .signing_key == $fpr and .fedora == $release' \
+            --argjson release "$FEDORA_RELEASE" --arg fpr "$(cat keys/fingerprint.txt)" \
+            "$repository/manifest.json"
+          if [[ $LEGACY_REFRESH == true ]]; then
+            jq -e '.schema == 1 and .channel == "edge"
+                   and .packaged_sources.linux.branch == "aurora-edge"
+                   and .packaged_sources.mesa.branch == "aurora-edge"
+                   and (.signing_run | type == "number" and . > 0)' site/edge-sources.json
+          else
+            jq -e '.schema == 1 and .channel == "edge"
+                   and .packaged_sources.linux.branch == "main"
+                   and .packaged_sources.mesa.branch == "aurora-wip"
+                   and .kernel_release.tag == "aurora-edge"
+                   and (.kernel_release.source_sha256 | test("^[0-9a-f]{64}$"))' site/edge-sources.json
+            if [[ $SIGNED_BASE == true ]]; then
+              jq -e '.signing_run == null and .mesa_signing_run == null
+                    and (.base_publication.packaging_commit | test("^[0-9a-f]{40}$"))
+                    and ([.base_publication.manifest_sha256, .base_publication.builds_sha256]
+                         | all(test("^[0-9a-f]{64}$")))' site/edge-sources.json
+            else
+              jq -e '(.signing_run | type == "number" and . > 0)' site/edge-sources.json
+            fi
+          fi
           mkdir assets
-          cp site/44/edge/aarch64/*.rpm site/44/edge/aarch64/manifest.json site/RPM-GPG-KEY-aurora site/edge-sources.json \
+          cp "$repository"/*.rpm "$repository/manifest.json" site/RPM-GPG-KEY-aurora site/edge-sources.json \
             site/repository-metadata-*.tar.gz site/repository-metadata-*.tar.gz.asc assets/
           (cd assets && sha256sum -- * > ../SHA256SUMS) && mv SHA256SUMS assets/
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2

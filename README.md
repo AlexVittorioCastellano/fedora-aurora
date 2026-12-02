@@ -41,6 +41,21 @@ Per-process 4K userspace pages are on by default. `userpages 4k COMMAND` runs a 
 
 `fex-emu` is FEX from Aurora's fork (aurora-silicon/fex, pinned with its submodules in `sources.json`), built from Fedora's recipe with the same subpackages, so it replaces Fedora's build: the Aurora repository's `priority=1` makes `dnf install fex-emu` choose Aurora's. `fex` stays Fedora's unrelated field-extraction tool. `steam` (from `aurora-steam-native`) installs Valve's native ARM64 client for the user on the first start and runs it in a 4 KiB page process tree through `userpages`. Desktop images carry `gamemode` and `aurora-gamemode`, Plasma and GNOME installs get them on upgrade through a weak dependency of `aurora-platform`, and `steam` registers each game's processes with GameMode while the game runs: games then run on the P cores of Macs with at least four, with the `schedutil` governor kept. To opt out, set `AURORA_STEAM_GAMEMODE=0` in the environment (for example in `~/.config/environment.d/`), or remove both packages with `sudo dnf remove aurora-gamemode gamemode`. FEX needs 4 KiB pages as well: run it from such a tree, for example `userpages 4k FEXBash` (`/usr/share/doc/fex-emu/README.aurora`). On kernels with the memory-model prctl, FEX uses hardware TSO.
 
+ProRes video uses the ProRes engine of Apple silicon Macs through V4L2 mem2mem. `ffmpeg` (the `ffmpeg-free` and `libav*-free` packages) and `gstreamer1-plugins-good` are Fedora's dist-git recipes with Aurora's patches: FFmpeg gains the `prores_v4l2m2m` decoder and encoder, enabled in Fedora's codec lists, with the V4L2 buffer stride and raw format fixes they need (Fedora 44: 8.1.3-3.aurora1, the patches rebased onto 8.1.3; Fedora 45: 9.0.2-4.aurora1), and GStreamer's video4linux2 plugin gains `v4l2proresdec` and `v4l2proresenc`, and v4l2videodec switches to a supported capture format before acquiring it (1.28.9-1.aurora1 on both). `distgit.json` pins the Fedora commit; the archives come from Fedora's lookaside cache by their `sources` digests.
+
+Steam can use [native Aurora Proton](packages/aurora-proton/README.md)
+(`aurora-proton`, recommended by `aurora-steam-native`): Aurora's rebuilt ARM64
+ntdll for GE-Proton11-9 with the SME signal-frame fix. On first launch the
+launchers download and verify the pinned GE release (about 620 MiB) and prepare
+a writable per-user `Aurora-Proton11-9` tool without replacing personal
+settings; if that fails, Steam starts without it. Select `Aurora-Proton11-9` in
+a game's Steam Compatibility settings. A nonempty
+`STEAM_EXTRA_COMPAT_TOOLS_PATHS` takes precedence, and `AURORA_STEAM_PROTON=0`
+disables default preparation. Aurora Play discovers configured native tools;
+Stats is available only when a native MangoHud Vulkan layer is installed.
+If migrating a manual upstream install, use `/usr/bin/aurora-play` and review
+your own `~/.local/bin/aurora-play` or desktop overrides; packages leave them alone.
+
 Image builds run `scripts/check-basics.py` on the finished filesystems after `finalize-image`. The root is mounted read-only from `root.img`; the EFI files and `boot.img` are read as the installer writes them. The build fails unless the image has a generated UTF-8 default locale, its desktop's terminal (Ptyxis, Console or gnome-terminal; Konsole) with a launcher, GNOME's backgrounds with an existing default picture or Plasma's wallpapers, NetworkManager enabled with the desktop's network settings, logind's lid-close suspend left in place, no unit file or drop-in marked executable, and a GRUB stub that finds /boot by its UUID marker on the startup disk with hinted lookups only.
 
 ## Checks

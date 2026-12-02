@@ -18,7 +18,6 @@ night light and profile changes made in the meantime take effect.
 This is what wlr-gamma-control needs to hand an output's gamma ramp to
 a client without fighting night light.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  src/backends/meta-color-device.c | 169 ++++++++++++++++++++++++++++++-
  src/backends/meta-color-device.h |   6 ++

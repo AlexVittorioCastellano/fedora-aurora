@@ -11,7 +11,6 @@ A single WxH or WxH@R works as before.
 
 This makes mode switching testable on a headless compositor.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  src/core/meta-context-main.c | 64 ++++++++++++++++++++----------------
  1 file changed, 36 insertions(+), 28 deletions(-)

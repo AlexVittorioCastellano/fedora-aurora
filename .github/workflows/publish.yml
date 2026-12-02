@@ -184,7 +184,7 @@ jobs:
               ((${#names[@]}))
               gh run download "$run" --repo "$GITHUB_REPOSITORY" "${names[@]}" --dir "downloaded/$run"
               python3 scripts/import-rpm-build.py --fedora-release "$FEDORA_RELEASE" --metadata "build-$run.json" --artifacts "downloaded/$run" \
-                --repository "$GITHUB_REPOSITORY" --output input-build --matching-only
+                --repository "$GITHUB_REPOSITORY" --output input-build --matching-only --verify-provenance
             done
           else
             python3 scripts/collect-builds.py --fedora-release "$FEDORA_RELEASE" --plan build-plan.json --repository "$GITHUB_REPOSITORY" \
@@ -215,10 +215,12 @@ jobs:
             ' assemble "${options[@]}"; then
             status=complete
           elif [[ -s missing-packages.txt ]]; then
+            missing=$(cat missing-packages.txt)
             echo 'status=missing' >> "$GITHUB_OUTPUT"
-            echo "rebuild=$(cat missing-packages.txt)" >> "$GITHUB_OUTPUT"
-            echo "Packages without a current build: $(cat missing-packages.txt)" >> "$GITHUB_STEP_SUMMARY"
-            exit 0
+            echo "rebuild=$missing" >> "$GITHUB_OUTPUT"
+            echo "Testing snapshot rejected. Packages without a current build: $missing" >> "$GITHUB_STEP_SUMMARY"
+            echo "::error title=Testing snapshot rejected::Wait for a successful native main build of: $missing"
+            exit 1
           else
             exit 1
           fi
