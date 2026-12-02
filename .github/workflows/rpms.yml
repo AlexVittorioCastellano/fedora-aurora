@@ -2,7 +2,7 @@ name: Fedora RPM builds
 on:
   push:
     branches: [main]
-    paths: [packages/**, scripts/**, sources.json, .github/workflows/rpms.yml]
+    paths: [packages/**, scripts/**, sources.json, .github/workflows/rpms.yml, .github/ci/**]
   pull_request:
   workflow_dispatch:
     inputs:
@@ -13,6 +13,9 @@ on:
         description: Build only the Fedora 44 Mesa and kernel candidates (kernel on GCP, Mesa on GitHub)
         type: boolean
         default: false
+      releases:
+        description: Fedora releases to build, space-separated (a push builds both)
+        default: '44 45'
 permissions:
   contents: read
 defaults:
@@ -38,6 +41,7 @@ jobs:
       kernel-builds: ${{ steps.matrix.outputs.kernel-builds }}
       x86-builds: ${{ steps.matrix.outputs.x86-builds }}
       heavy-builds: ${{ steps.matrix.outputs.heavy-builds }}
+      fedora45: ${{ steps.matrix.outputs.fedora45 }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -54,6 +58,7 @@ jobs:
           PACKAGES: ${{ steps.plan.outputs.packages }}
           X86_PACKAGES: ${{ steps.plan.outputs.x86_packages }}
           HEAVY_PACKAGES: ${{ steps.plan.outputs.heavy_packages }}
+          RELEASES: ${{ inputs.releases || '44 45' }}
         run: |
           python3 - <<'PYCODE' >> "$GITHUB_OUTPUT"
           import json, os, sys
@@ -63,6 +68,10 @@ jobs:
           names = fedoralib.package_names('.')
           marked = lambda kind: {n for n in names if f'# aurora-builder: {kind}' in Path(f'packages/{n}/{n}.spec').read_text().splitlines()}
           x86, heavy = marked('x86_64'), marked('heavy')
+          releases = os.environ['RELEASES'].split()
+          if not releases or not set(releases) <= {'44', '45'}:
+              sys.exit('releases: give 44 and/or 45')
+          print('fedora45=' + ('true' if '45' in releases else 'false'))
           # Heavy recipes are never part of the implicit full set (ci-plan.py).
           for key, selected, all_names in [('builds', 'PACKAGES', [n for n in names if n not in x86 | heavy]),
                                            ('x86-builds', 'X86_PACKAGES', sorted(x86)),
@@ -74,6 +83,8 @@ jobs:
               # it changed (ci-plan.py).
               rows += [{'release': '45', 'package': n}
                        for n in (all_names if os.environ['FULL'] == 'true' and all_names is not None else chosen)]
+              # A manual run may build one release only; Fedora 44 Edge needs no Fedora 45 row.
+              rows = [row for row in rows if row['release'] in releases]
               if key == 'builds':
                   kernels = [row for row in rows if row['package'] == 'kernel-aurora']
                   print('kernel-builds=' + json.dumps(kernels))
@@ -83,7 +94,13 @@ jobs:
   rpm:
     needs: plan
     if: needs.plan.outputs.builds != '[]'
-    runs-on: ubuntu-24.04-arm
+    # Main builds use the 32-vCPU pool; pull requests and the Flatpak GL
+    # builder, which needs a privileged bubblewrap sandbox, stay hosted.
+    runs-on: >-
+      ${{ vars.AURORA_FEDORA_GCP_ARM64 == 'on' && github.repository == 'aurora-silicon/fedora-aurora' &&
+          github.ref == 'refs/heads/main' && github.event_name != 'pull_request' &&
+          matrix.package != 'aurora-flatpak-gl' &&
+          fromJSON('{"group":"aurora-gcp-arm64","labels":"aurora-gcp-arm64"}') || 'ubuntu-24.04-arm' }}
     timeout-minutes: 180
     permissions:
       contents: read
@@ -91,7 +108,9 @@ jobs:
       attestations: write
     strategy:
       fail-fast: false
-      max-parallel: 4
+      max-parallel: >-
+        ${{ vars.AURORA_FEDORA_GCP_ARM64 == 'on' && github.repository == 'aurora-silicon/fedora-aurora' &&
+          github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && 6 || 4 }}
       matrix:
         include: ${{ fromJSON(needs.plan.outputs.builds) }}
     steps: &native-rpm-steps
@@ -322,7 +341,8 @@ jobs:
     # that snapshot's build matches the current recipe.
     needs: [plan, rpm, rpm-kernel, rpm-x86, rpm-heavy]
     if: >-
-      !cancelled() && needs.plan.outputs.full == 'true' && needs.rpm.result == 'success' &&
+      !cancelled() && needs.plan.outputs.full == 'true' && needs.plan.outputs.fedora45 == 'true' &&
+      needs.rpm.result == 'success' &&
       needs.rpm-kernel.result == 'success' &&
       needs.rpm-x86.result == 'success' && contains(fromJSON('["success", "skipped"]'), needs.rpm-heavy.result)
     runs-on: ubuntu-24.04-arm
@@ -364,7 +384,7 @@ jobs:
   touchid-fedora45-validation:
     # On a subset pull request, touchid-fedora45.yml runs on its own path filter.
     needs: [plan, rpm]
-    if: needs.plan.outputs.full == 'true'
+    if: needs.plan.outputs.full == 'true' && needs.plan.outputs.fedora45 == 'true'
     uses: ./.github/workflows/touchid-fedora45.yml
     with:
       ci-candidates: true
@@ -372,7 +392,7 @@ jobs:
   upower-fedora45-validation:
     # On a subset pull request, upower-fedora45.yml runs on its own path filter.
     needs: [plan, rpm]
-    if: needs.plan.outputs.full == 'true'
+    if: needs.plan.outputs.full == 'true' && needs.plan.outputs.fedora45 == 'true'
     uses: ./.github/workflows/upower-fedora45.yml
     with:
       ci-candidates: true

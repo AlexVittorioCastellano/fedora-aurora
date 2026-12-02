@@ -8,7 +8,14 @@ case "$release" in
   45) digest=c89202d04f913c519376b137691286c2f1e4700be31d3cb5a3b4a2dd2e68eb5d ;;
   *) exit 2 ;;
 esac
-[[ $package == kernel-aurora ]] || exit 2
+[[ $package =~ ^[a-z0-9][a-z0-9-]*$ ]] || exit 2
+spec="packages/$package/$package.spec"
+test -f "$spec"
+# x86 FEX guest recipes, Firefox (its build tree outgrows a pool slot's disk) and
+# the Flatpak GL builder (privileged bubblewrap sandbox) stay on GitHub's runners.
+if grep -qxE '# aurora-builder: (x86_64|heavy)' "$spec" || [[ $package == aurora-flatpak-gl ]]; then
+  exit 2
+fi
 
 disk=/var/lib/aurora-ci
 mountpoint -q "$disk"
@@ -17,34 +24,55 @@ test "$(uname -m)" = aarch64
 test "$(nproc)" = 32
 test "$(podman info --format '{{.Host.Security.Rootless}}')" = true
 
+# A pool VM runs several jobs at once. The kernel and Mesa keep all 32 jobs,
+# the compiler cache and their DNF cache; other recipes build with 16 jobs
+# and without either cache so they cannot evict the kernel's.
+cached=0
+jobs=16
+dnf_cache=
+case "$package" in
+  kernel-aurora) cached=1 jobs=32 dnf_cache="$disk/toolchains/fedora-$release-dnf" ;;
+  mesa-aurora) cached=1 jobs=32 dnf_cache="$disk/toolchains/fedora-$release-dnf-mesa-aurora" ;;
+esac
+
 sources="$disk/toolchains/fedora-sources"
-dnf_cache="$disk/toolchains/fedora-$release-dnf"
-mkdir -p "$sources" "$dnf_cache" cache/sources
-find "$sources" -mindepth 1 -maxdepth 1 -type f -mtime +14 -delete
-find "$dnf_cache" -type f -name '*.rpm' -atime +7 -delete
+mkdir -p "$sources" cache/sources
+find "$sources" -ignore_readdir_race -mindepth 1 -maxdepth 1 -type f -mtime +14 ! -name .aurora-fetch.lock -delete
+volumes=(-v "$PWD:/src" -v "$sources:/src/cache/sources")
+if ((cached)); then
+  mkdir -p "$dnf_cache"
+  find "$dnf_cache" -ignore_readdir_race -type f -name '*.rpm' -atime +7 -delete
+  volumes+=(-v "$disk/ccache:/ccache" -v "$dnf_cache:/aurora-dnf-cache")
+fi
 
 image="registry.fedoraproject.org/fedora@sha256:$digest"
 podman run --rm --pull=missing --security-opt=no-new-privileges \
-  --http-proxy=false --platform linux/arm64 \
-  -v "$PWD:/src" -w /src -v "$disk/ccache:/ccache" \
-  -v "$sources:/src/cache/sources" -v "$dnf_cache:/aurora-dnf-cache" \
-  -e "AURORA_FEDORA_RELEASE=$release" -e AURORA_BUILD_JOBS=32 \
-  -e AURORA_INSTALL_BUILDDEPS=1 -e CCACHE_DIR=/ccache \
+  --http-proxy=false --platform linux/arm64 -w /src "${volumes[@]}" \
+  -e "AURORA_FEDORA_RELEASE=$release" -e "AURORA_BUILD_JOBS=$jobs" \
+  -e AURORA_INSTALL_BUILDDEPS=1 -e "AURORA_CACHED=$cached" -e CCACHE_DIR=/ccache \
   -e CCACHE_BASEDIR=/src -e CCACHE_COMPILERCHECK=content \
   -e CCACHE_NAMESPACE=fedora-rpm -e CCACHE_MAXSIZE=12G \
   "$image" bash -euo pipefail -c '
-    mkdir -p /etc/dnf/libdnf5.conf.d
-    printf "[main]\nsystem_cachedir=/aurora-dnf-cache\nkeepcache=True\n" > /etc/dnf/libdnf5.conf.d/80-aurora-ci.conf
-    dnf install -y rpm-build dnf5-plugins python3 git tar gzip coreutils findutils ccache
-    # Intercept the unqualified compiler names used by Kbuild.
-    mkdir /tmp/ccache-wrappers
-    for compiler in cc c++ gcc g++ clang clang++; do
-      ln -s /usr/bin/ccache "/tmp/ccache-wrappers/$compiler"
-    done
-    export PATH="/tmp/ccache-wrappers:$PATH"
-    export CCACHE_STATSLOG=/tmp/aurora-ccache-stats
-    python3 scripts/fetch-sources.py --fedora-release "$AURORA_FEDORA_RELEASE" "$1"
+    if [[ $AURORA_CACHED == 1 ]]; then
+      mkdir -p /etc/dnf/libdnf5.conf.d
+      printf "[main]\nsystem_cachedir=/aurora-dnf-cache\nkeepcache=True\n" > /etc/dnf/libdnf5.conf.d/80-aurora-ci.conf
+    fi
+    dnf install -y rpm-build dnf5-plugins python3 git tar gzip coreutils findutils ccache util-linux-core
+    if [[ $AURORA_CACHED == 1 ]]; then
+      # Intercept the unqualified compiler names used by Kbuild and Meson.
+      mkdir /tmp/ccache-wrappers
+      for compiler in cc c++ gcc g++ clang clang++; do
+        ln -s /usr/bin/ccache "/tmp/ccache-wrappers/$compiler"
+      done
+      export PATH="/tmp/ccache-wrappers:$PATH"
+      export CCACHE_STATSLOG=/tmp/aurora-ccache-stats
+    fi
+    # Jobs on one VM share the source cache; one source fetch runs at a time.
+    flock /src/cache/sources/.aurora-fetch.lock \
+      python3 scripts/fetch-sources.py --fedora-release "$AURORA_FEDORA_RELEASE" "$1"
     printf "Building %s for Fedora %s with %s jobs\n" "$1" "$AURORA_FEDORA_RELEASE" "$AURORA_BUILD_JOBS"
     bash scripts/build-rpm "$1"
-    ccache --show-log-stats
+    if [[ $AURORA_CACHED == 1 ]]; then
+      ccache --show-log-stats
+    fi
   ' build "$package"

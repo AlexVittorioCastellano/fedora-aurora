@@ -26,6 +26,11 @@ class TestRpmProvenance(unittest.TestCase):
         self.assertEqual(provenance.gcp_build_invocations(META, REPO, 'aura', 44, jobs=[JOB]), {URI: 73})
         self.assertFalse(provenance.gcp_build_invocations(META, REPO, 'aura', 45, jobs=[JOB]))
         self.assertFalse(provenance.gcp_build_invocations(META, REPO, 'firefox', 44, jobs=[JOB]))
+        shell = JOB | {'name': 'rpm (44, gnome-shell)'}
+        self.assertEqual(provenance.gcp_build_invocations(META, REPO, 'gnome-shell', 44, jobs=[shell]), {URI: 73})
+        for name, package in (('rpm-heavy (44, firefox)', 'firefox'),
+                              ('rpm-x86 (44, mesa-aurora-fex-guest)', 'mesa-aurora-fex-guest')):
+            self.assertFalse(provenance.gcp_build_invocations(META, REPO, package, 44, jobs=[JOB | {'name': name}]))
         for delta in ({'head_branch': 'wip/candidate'}, {'workflow_id': 100}, {'event': 'pull_request'}):
             self.assertFalse(provenance.gcp_build_invocations(META | delta, REPO, 'aura', 44, jobs=[JOB]))
         for delta in ({'runner_group_name': 'Default'}, {'labels': []}, {'run_id': 41}, {'conclusion': 'failure'}):

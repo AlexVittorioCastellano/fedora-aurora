@@ -7,7 +7,6 @@ import updatelib as lib
 WORKFLOW = '.github/workflows/rpms.yml'
 WORKFLOW_ID = 388336729
 GCP_LABEL = 'aurora-gcp-arm64'
-GCP_PACKAGES = frozenset({'aura', 'kernel-aurora', 'mesa-aurora'})
 
 
 def attests(root, commit):
@@ -18,7 +17,9 @@ def attests(root, commit):
 def gcp_build_invocations(metadata, repository, package, fedora, *, jobs=None, api=None):
     """Return signed invocation URIs mapped to successful, eligible GitHub job IDs."""
     run = metadata.get('id')
-    if (repository != 'aurora-silicon/fedora-aurora' or package not in GCP_PACKAGES
+    # Every aarch64 recipe of a main build may use the pool. Only its own
+    # native job names qualify, never the x86 or heavy (hosted) jobs.
+    if (repository != 'aurora-silicon/fedora-aurora'
             or type(run) is not int or run <= 0
             or metadata.get('head_branch') != 'main'
             or metadata.get('workflow_id') != WORKFLOW_ID or metadata.get('path') != WORKFLOW
