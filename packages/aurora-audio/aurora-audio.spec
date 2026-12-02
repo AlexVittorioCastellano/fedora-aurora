@@ -100,6 +100,9 @@ cp -p %{SOURCE6} README.aurora-audio.md
   status, and interlock-apply for the per-bind kernel interlock), and run
   aurora-speaker-stack migrate --on-upgrade in %posttrans to mask legacy units
   unless the user explicitly opted out.
+- aurora-speaker-stack refuses speakersafetyd unless this Mac's complete
+  speaker DSP chain (graph rule, graph, FIRs, RawSpeakers node rule, loaded
+  volume lock) is installed, at select time and before each boot's interlock.
 
 * Thu Dec 03 2026 Ryan Murray <ryan@aurorasilicon.org> - 4.1-20
 - Move to asahi-audio a7e71f78 (asahi-audio#52: macOS-style device names,
