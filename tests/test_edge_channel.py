@@ -692,7 +692,7 @@ class EdgeBaseProvenanceTests(unittest.TestCase):
         attempt = api_fixture(f'{route}/attempts/1')
         attempt.update(status='completed', head_branch='main', workflow_id=388336729)
         live_run = dict(attempt)
-        jobs = api_fixture(f'{route}/attempts/1/jobs?per_page=100')[0]['jobs']
+        jobs = api_fixture(f'{route}/attempts/1/jobs?per_page=50')[0]['jobs']
         if gcp:
             # Testing publishes the run ID and SHA. A later rerun can change
             # the latest attempt while the signed receipt still points to 1.
@@ -709,7 +709,8 @@ class EdgeBaseProvenanceTests(unittest.TestCase):
 
         fixture = SimpleNamespace(receipt=receipt, original=original, payloads=payloads, cert=cert,
                                   subjects=proof['verificationResult']['statement']['subject'],
-                                  run=live_run, attempt=attempt, jobs=jobs, digest=None, queries=[], proofs=[proof])
+                                  run=live_run, attempt=attempt, jobs=jobs, digest=None, queries=[], proofs=[proof],
+                                  later={})
         archive = None
 
         def api(endpoint, paginate=False):
@@ -719,9 +720,15 @@ class EdgeBaseProvenanceTests(unittest.TestCase):
                 return live_run
             if endpoint == f'{route}/attempts/1':
                 return attempt
-            if endpoint == f'{route}/attempts/1/jobs?per_page=100':
+            if endpoint == f'{route}/attempts/1/jobs?per_page=50':
                 self.assertTrue(paginate)
                 return [{'jobs': []}, {'jobs': jobs}]
+            for number, (later_meta, later_jobs) in fixture.later.items():
+                if endpoint == f'{route}/attempts/{number}':
+                    return later_meta
+                if endpoint == f'{route}/attempts/{number}/jobs?per_page=50':
+                    self.assertTrue(paginate)
+                    return [{'jobs': later_jobs}]
             self.assertEqual(endpoint, f'{route}/artifacts?per_page=100')
             self.assertTrue(paginate)
             data = io.BytesIO()
@@ -802,7 +809,7 @@ class EdgeBaseProvenanceTests(unittest.TestCase):
             for field, obj, change in (
                 ('branch', f.run, {'head_branch': 'wip/qualification'}),
                 ('live workflow', f.run, {'workflow_id': 18}),
-                ('attempt conclusion', f.attempt, {'conclusion': 'failure'}),
+                ('attempt conclusion', f.attempt, {'conclusion': 'cancelled'}),
                 ('attempt status', f.attempt, {'status': 'in_progress'}),
                 ('attempt branch', f.attempt, {'head_branch': 'wip/qualification'}),
                 ('attempt identity', f.attempt, {'run_attempt': 2}),
@@ -845,6 +852,57 @@ class EdgeBaseProvenanceTests(unittest.TestCase):
             del f.payloads[last]
             with self.assertRaisesRegex(ValueError, 'original RPM inventory differs'):
                 f.check()
+
+    def test_failed_attempt_counts_only_for_jobs_carried_into_a_later_success(self):
+        _, _, _, direct, _, _, _ = self.build_fixture(44)
+        hosted = next(row for row in direct['receipts'] if row['package'] == 'aurora-flatpak-gl')
+        with self.unsigned_producer(direct, 'mesa-aurora', gcp=True) as f:
+            f.jobs[0]['started_at'] = '2026-12-02T08:23:02Z'
+            f.jobs.append({'name': 'rpm (44, aurora-flatpak-gl)', 'id': 23456, 'run_attempt': 1,
+                           'status': 'completed', 'conclusion': 'success', 'started_at': '2026-12-02T08:17:35Z',
+                           'runner_group_name': 'GitHub Actions', 'labels': ['ubuntu-24.04-arm']})
+            # Re-running attempt 1's failed jobs carries its successful jobs into
+            # attempt 2 under new IDs with their original start times.
+            carried = lambda number: [dict(job, id=job['id'] + 1000 * number, run_attempt=number) for job in f.jobs]
+            outcome = lambda number, conclusion: dict(f.attempt, run_attempt=number, conclusion=conclusion)
+            f.attempt['conclusion'] = 'failure'
+            f.run.update(run_attempt=2, conclusion='success')
+            f.later[2] = (outcome(2, 'success'), carried(2))
+            f.check(f.receipt, hosted)
+            # Attempt 2 also failed and attempt 3 succeeded with both carried again.
+            f.run['run_attempt'] = 3
+            f.later[2] = (outcome(2, 'failure'), carried(2))
+            f.later[3] = (outcome(3, 'success'), carried(3))
+            f.check(f.receipt, hosted)
+            # A completed success does not change: a later failed or running
+            # re-run of the whole run leaves the verdict alone.
+            f.later[2] = (outcome(2, 'success'), carried(2))
+            for state in ({'status': 'completed', 'conclusion': 'failure'}, {'status': 'in_progress', 'conclusion': None}):
+                with self.subTest(latest=state), patch.dict(f.run, state):
+                    f.later[3] = (dict(outcome(3, None), **state), [])
+                    f.check(f.receipt, hosted)
+            del f.later[3]
+            f.run.update(run_attempt=2, status='completed', conclusion='success')
+            # A producing job re-run in attempt 2 (new start time) never counts.
+            rerun = carried(2)
+            rerun[0]['started_at'] = '2026-12-02T09:05:47Z'
+            f.later[2] = (outcome(2, 'success'), rerun)
+            with self.assertRaisesRegex(ValueError, 'lack verified rpms.yml producer jobs: mesa-aurora'):
+                f.check(f.receipt, hosted)
+            for later_jobs, later_conclusion, latest in ((carried(2), 'failure', 2), (carried(2), 'cancelled', 2),
+                                                          (carried(2), 'success', 1)):
+                with self.subTest(later=later_conclusion, latest=latest), patch.dict(f.run, run_attempt=latest):
+                    f.later[2] = (outcome(2, later_conclusion), later_jobs)
+                    with self.assertRaisesRegex(ValueError, 'failed exact-attempt'):
+                        f.check(f.receipt, hosted)
+            f.later[2] = (outcome(2, 'success'), carried(2))
+            for state in ({'conclusion': 'cancelled'}, {'status': 'in_progress', 'conclusion': None}):
+                with self.subTest(producing=state), patch.dict(f.attempt, state):
+                    with self.assertRaisesRegex(ValueError, 'failed exact-attempt|lack verified'):
+                        f.check(f.receipt, hosted)
+            with patch.dict(f.run, head_sha='0' * 40):
+                with self.assertRaisesRegex(ValueError, 'failed (exact-attempt|live producer)'):
+                    f.check(f.receipt, hosted)
 
     def test_hosted_and_gcp_packages_share_the_exact_attempt_job_listing(self):
         _, _, _, direct, _, _, _ = self.build_fixture(44)

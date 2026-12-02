@@ -306,19 +306,52 @@ def receipt_producer_attempts(receipt, repository, run, fedora, fetch, cache):
         yield from attested_attempts(proof, receipt, repository, run)
 
 
-def attempt_jobs(repository, run, attempt, fetch, cache):
+def _attempt(repository, run, attempt, fetch):
+    """Fetch one attempt of a native build run and its job listing."""
+    route = f'repos/{repository}/actions/runs/{run["id"]}/attempts/{attempt}'
+    meta = fetch(route)
+    if (meta.get('id') != run['id'] or meta.get('head_sha') != run['head_sha']
+            or meta.get('run_attempt') != attempt
+            or meta.get('path') != '.github/workflows/rpms.yml'
+            or (meta.get('head_repository') or {}).get('full_name') != repository):
+        raise ValueError(f'build run {run["id"]}/{attempt} failed exact-attempt verification')
+    # Pages of 100 jobs from re-run attempts can fail with HTTP 502.
+    pages = fetch(f'{route}/jobs?per_page=50', paginate=True)
+    return meta, [job for page in pages for job in page['jobs']]
+
+
+def attempt_jobs(repository, run, attempt, fetch, cache, live_run):
+    """Return a successful producing attempt and the jobs that count for it.
+
+    Re-running a run's failed jobs leaves the earlier attempt concluded
+    failure while its successful jobs carry over, under new IDs but with their
+    original start time, into the next attempt. A failed attempt therefore
+    counts through the first later attempt that concluded success, and only
+    for the jobs carried into it. A job that was re-run instead never counts,
+    and since a completed attempt does not change, later re-runs cannot change
+    the result.
+    """
     run_id = run['id']
     key = ('jobs', run_id, attempt)
     if key not in cache:
-        route = f'repos/{repository}/actions/runs/{run_id}/attempts/{attempt}'
-        meta = fetch(route)
-        if (meta.get('id') != run_id or meta.get('head_sha') != run['head_sha']
-                or meta.get('run_attempt') != attempt or meta.get('conclusion') != 'success'
-                or meta.get('path') != '.github/workflows/rpms.yml'
-                or (meta.get('head_repository') or {}).get('full_name') != repository):
-            raise ValueError(f'build run {run_id}/{attempt} failed exact-attempt verification')
-        pages = fetch(f'{route}/jobs?per_page=100', paginate=True)
-        cache[key] = meta, [job for page in pages for job in page['jobs']]
+        meta, jobs = _attempt(repository, run, attempt, fetch)
+        if meta.get('conclusion') != 'success':
+            latest = live_run.get('run_attempt')
+            if (meta.get('conclusion') != 'failure' or live_run.get('id') != run_id
+                    or live_run.get('head_sha') != run['head_sha'] or type(latest) is not int):
+                raise ValueError(f'build run {run_id}/{attempt} failed exact-attempt verification')
+            for later in range(attempt + 1, latest + 1):
+                later_meta, later_jobs = _attempt(repository, run, later, fetch)
+                if later_meta.get('conclusion') == 'success':
+                    carried = {(job.get('name'), job.get('started_at')) for job in later_jobs
+                               if job.get('run_attempt') == later and job.get('conclusion') == 'success'}
+                    jobs = [job for job in jobs if job.get('conclusion') == 'success'
+                            and (job.get('name'), job.get('started_at')) in carried]
+                    meta = {**meta, 'conclusion': 'success'}
+                    break
+            else:
+                raise ValueError(f'build run {run_id}/{attempt} failed exact-attempt verification')
+        cache[key] = meta, jobs
     return cache[key]
 
 
@@ -402,7 +435,7 @@ def verify_snapshot_producer(builds, used_receipts, current_commit, scratch, fed
                         or fedoralib.sources(run_dir, fedora).get(name) != source_pin):
                     continue
             for attempt in receipt_producer_attempts(receipt, repository, run, fedora, fetch, cache):
-                meta, jobs = attempt_jobs(repository, run, attempt, fetch, cache)
+                meta, jobs = attempt_jobs(repository, run, attempt, fetch, cache, live_run)
                 if gcp:
                     if any(meta.get(key) != live_run.get(key) for key in ('head_branch', 'workflow_id', 'event')):
                         continue
