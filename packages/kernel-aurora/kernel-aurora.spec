@@ -1,4 +1,4 @@
-%global commit ca5ea532b8c9c796e001bb68c7ddf44713127fa8
+%global commit f53f2fe9dd86268ebd07b3f493bc6a95fb894a76
 %global krel %{version}-%{release}.aarch64
 %global debug_package %{nil}
 # modules_install signs every module (CONFIG_MODULE_SIG_ALL) after
@@ -14,7 +14,7 @@
 %global ctxr_execmem 1
 Name: kernel-aurora
 Version: 7.3.0
-Release: 48%{?dist}.aurora
+Release: 49%{?dist}.aurora
 Summary: Aurora kernel for Apple Silicon Macs
 License: GPL-2.0-only
 URL: https://github.com/aurora-silicon/linux
@@ -186,6 +186,9 @@ fi
 %{_docdir}/aurora-userpages/
 
 %changelog
+* Wed Dec 02 2026 Aurora Silicon <hey@djdev.me> - 7.3.0-49
+- Track aurora-silicon/linux main at f53f2fe.
+
 * Tue Dec 01 2026 Ryan Murray <ryan@aurorasilicon.org> - 7.3.0-48
 - Pin aurora-silicon/linux main at ca5ea532 (merge of linux#2673, J713 USB-C
   external display). Adds linux#2962, #3356, #3638, #3677, #3405 and #3689;
