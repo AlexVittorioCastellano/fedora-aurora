@@ -56,6 +56,13 @@ def verify_rpm_signature(path, database, expected_fingerprint, *, check_output=N
     )
     signature_ok = False
     for line in output.splitlines():
+        # rpmkeys names the package before its results ("<path>:"); judge only the
+        # result text, so a file name such as gstreamer1-plugins-bad-free is not a failure.
+        line = line.strip()
+        if line.startswith(f'{path}:'):
+            line = line[len(f'{path}:'):].strip()
+        if not line:
+            continue
         if FAILURE_LINE.search(line):
             raise ValueError(f'RPM signature check failed for {path.name}: {line.strip()}')
         if SIGNATURE_OK_LINE.search(line):
