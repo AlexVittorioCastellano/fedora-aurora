@@ -74,7 +74,7 @@ Version:        %{majorversion}.%{minorversion}.%{microversion}
 # Fedora's release plus a suffix, so this sorts above the Fedora 1.6.9 build
 # it replaces (1.fc44 < 1.fc44.aurora5). Hold it with a versionlock: a newer
 # Fedora PipeWire would replace it and drop these patches.
-Release:        %{baserelease}%{?snapdate:.%{snapdate}git%{shortcommit}}%{?dist}.aurora2
+Release:        %{baserelease}%{?snapdate:.%{snapdate}git%{shortcommit}}%{?dist}.aurora3
 Vendor:         Aurora Silicon
 # PipeWire is generally MIT but includes plugins using libraries under other licenses.
 # See the module specific License for details.
@@ -129,6 +129,9 @@ Patch1010:      1010-alsa-prepare-a-stream-again-after-its-start-failed.patch
 # (hotplug, or a display read after PipeWire started): announce the node
 # again when its monitor name arrives, so the sink is named after it.
 Patch1011:      1011-alsa-announce-an-HDMI-DP-node-again-when-its-monitor.patch
+# Use the ELD monitor product name directly as the HDMI/DP node and route
+# description so desktop pickers show the monitor name (pipewire#4).
+Patch1012:      1012-alsa-use-the-ELD-product-name-as-the-HDMI-DP-node-an.patch
 
 ## upstream patches
 
@@ -986,6 +989,10 @@ systemctl --no-reload preset --global pipewire.socket >/dev/null 2>&1 || :
 %{_datadir}/pipewire/pipewire.conf.d/50-raop.conf
 
 %changelog
+* Thu Dec 03 2026 Ryan Murray <ryan@aurorasilicon.org> - 1.6.11-1.aurora3
+- alsa: use the ELD product name as the HDMI/DP node and route description
+  (Patch1012, pipewire#4)
+
 * Wed Nov 25 2026 Ryan Murray <ryan@aurorasilicon.org> - 1.6.11-1.aurora2
 - alsa: announce an HDMI/DP node again when its ELD monitor name arrives
   after the node was created (Patch1011)
