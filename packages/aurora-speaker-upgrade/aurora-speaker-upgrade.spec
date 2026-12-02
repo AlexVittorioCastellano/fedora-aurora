@@ -1,10 +1,10 @@
-%global commit c0b70bf32ae4048edf37e4a9098fa7976657ac7b
+%global commit 5144ca722ba007bace65991f79718b6e03bae859
 %global shortcommit %{lua:print(string.sub(rpm.expand("%{commit}"), 1, 12))}
-%global snapdate 20261202
+%global snapdate 20261203
 
 Name: aurora-speaker-upgrade
 Version: 0.1
-Release: 0.34.%{snapdate}git%{shortcommit}%{?dist}
+Release: 0.35.%{snapdate}git%{shortcommit}%{?dist}
 Summary: Move the speakers to speakerguardd v2 with this Mac's own tuning
 # The vendored installer collector (asahi_firmware) and the AEA range port
 # (from macos-firmware-extract) are MIT as well.
@@ -69,6 +69,9 @@ systemctl --no-reload --preset-mode=enable-only preset aurora-speaker-upgrade.se
 %{_presetdir}/50-aurora-speaker-upgrade.preset
 
 %changelog
+* Thu Dec 03 2026 Ryan Murray <ryan@aurorasilicon.org> - 0.1-0.35.20261203git5144ca722ba0
+- Co-pin to speakerguardd main 5144ca72 alongside speakerguardd-v2 (#269, #326-#329).
+
 * Wed Dec 02 2026 Ryan Murray <ryan@aurorasilicon.org> - 0.1-0.34.20261202gitc0b70bf32ae4
 - Co-pin to speakerguardd main c0b70bf3: #325 (speaker protection graph on a dedicated PipeWire RT data loop), #324 (tuning manifest digests in refusal_key()), CI-only #319.
 
