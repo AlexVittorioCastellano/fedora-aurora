@@ -1,4 +1,4 @@
-%global commit c0b70bf32ae4048edf37e4a9098fa7976657ac7b
+%global commit eccb71c2a71ffc3b9cd9b6653c264b7469f612e0
 %global shortcommit %{lua:print(string.sub(rpm.expand("%{commit}"), 1, 12))}
 %global snapdate 20261202
 %global selinuxtype targeted
@@ -8,7 +8,7 @@
 
 Name: speakerguardd-v2
 Version: 1.0.0~alpha.2
-Release: 0.68.%{snapdate}git%{shortcommit}%{?dist}
+Release: 0.69.%{snapdate}git%{shortcommit}%{?dist}
 Summary: In-graph speaker protection for Apple Silicon Macs (speakerguardd 1.0)
 # aurora-speaker-tuning is based on aurora-audio-dsp by saku, also MIT.
 License: MIT
@@ -242,6 +242,9 @@ fi
 %ghost %verify(not md5 size mode mtime) %{_sharedstatedir}/selinux/%{selinuxtype}/active/modules/200/%{modulename}
 
 %changelog
+* Wed Dec 02 2026 DjDeveloperr <hey@djdev.me> - 1.0.0~alpha.2-0.69.20261202giteccb71c2a71f
+- Co-pin to aurora-nightly-20261203 (eccb71c2). Include the speaker mux grant fix (speakerguardd#269).
+
 * Wed Dec 02 2026 Ryan Murray <ryan@aurorasilicon.org> - 1.0.0~alpha.2-0.68.20261202gitc0b70bf32ae4
 - Co-pin to speakerguardd main c0b70bf3: #325 (speaker protection graph on a dedicated PipeWire RT data loop), #324 (tuning manifest digests in refusal_key()), CI-only #319.
 
