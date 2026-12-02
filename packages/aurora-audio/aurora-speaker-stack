@@ -795,6 +795,8 @@ def cmd_select(args: argparse.Namespace) -> int:
         if stack == "speakersafetyd" and not args.no_switch and root is None:
             if not kernel_supports_stack("speakersafetyd"):
                 return 1
+            if not legacy_dsp_ready():
+                return 1
         dropin = (root / "etc/nixos/aurora-speaker-stack.nix") if root else NIXOS_DROPIN
         prior_dropin = dropin.read_bytes() if dropin.is_file() else None
         write_nixos_dropin(stack, dropin)

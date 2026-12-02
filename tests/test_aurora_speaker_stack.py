@@ -463,6 +463,19 @@ class SpeakerStackTests(unittest.TestCase):
         self.assertEqual(self.cfg.read_bytes(), before)
         mask_mock.assert_not_called()
 
+    def test_nixos_select_missing_legacy_dsp_writes_nothing(self):
+        dropin = self.root / "etc/nixos/aurora-speaker-stack.nix"
+        self.legacy_dsp_ready.return_value = False
+        with mock.patch("os.geteuid", return_value=0), \
+             mock.patch.object(self.mod, "NIXOS_DROPIN", dropin), \
+             mock.patch.object(self.mod, "find_speaker_cards", return_value=[]), \
+             mock.patch.object(self.mod.subprocess, "run") as run_mock:
+            rc = self.mod.main(["--config", str(self.cfg), "--distro", "nixos",
+                                "select", "speakersafetyd"])
+        self.assertEqual(rc, 1)
+        self.assertFalse(dropin.exists())
+        run_mock.assert_not_called()
+
     def test_interlock_apply_refuses_without_legacy_dsp(self):
         # Boot-time gate: an opted-out install whose speaker DSP is missing
         # (removed later, or selected offline) never releases the interlock.
