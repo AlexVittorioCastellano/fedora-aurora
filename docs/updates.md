@@ -283,7 +283,7 @@ The second command deploys an existing signed snapshot instead of publishing a n
 
 ### Aurora GCP RPM producers
 
-Testing verifies the native binary and source RPMs before signing. The contract covers native
+Testing verifies the native binary and source RPMs before signing. New builds use the 32-vCPU pool for the kernel. The provenance contract also covers historical native
 Fedora 44 and 45 Aura, kernel and Mesa jobs from `main` in `rpms.yml` (workflow ID `388336729`).
 Under the GCP policy each RPM must have an attestation from the exact repository, source commit
 and workflow signer, with a certificate for the successful package job's run attempt.

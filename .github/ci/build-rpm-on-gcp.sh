@@ -8,10 +8,7 @@ case "$release" in
   45) digest=c89202d04f913c519376b137691286c2f1e4700be31d3cb5a3b4a2dd2e68eb5d ;;
   *) exit 2 ;;
 esac
-case "$package" in
-  mesa-aurora|kernel-aurora|aura) ;;
-  *) exit 2 ;;
-esac
+[[ $package == kernel-aurora ]] || exit 2
 
 disk=/var/lib/aurora-ci
 mountpoint -q "$disk"
@@ -39,7 +36,7 @@ podman run --rm --pull=missing --security-opt=no-new-privileges \
     mkdir -p /etc/dnf/libdnf5.conf.d
     printf "[main]\nsystem_cachedir=/aurora-dnf-cache\nkeepcache=True\n" > /etc/dnf/libdnf5.conf.d/80-aurora-ci.conf
     dnf install -y rpm-build dnf5-plugins python3 git tar gzip coreutils findutils ccache
-    # Intercept the unqualified compiler names used by Kbuild and Meson.
+    # Intercept the unqualified compiler names used by Kbuild.
     mkdir /tmp/ccache-wrappers
     for compiler in cc c++ gcc g++ clang clang++; do
       ln -s /usr/bin/ccache "/tmp/ccache-wrappers/$compiler"

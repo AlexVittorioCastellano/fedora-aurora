@@ -412,6 +412,9 @@ def verify_snapshot_producer(builds, used_receipts, current_commit, scratch, fed
                     )
                 else:
                     job_names, label = expected_builder_jobs(name, fedora, expected_arch, is_heavy)
+                    if (name == 'mesa-aurora' and fedora == 44 and meta.get('event') == 'workflow_dispatch'
+                            and meta.get('head_branch') == 'main'):
+                        job_names.add('F44 candidate (mesa-aurora)')
                     eligible = any(job.get('conclusion') == 'success' and job.get('name') in job_names
                                    and job.get('runner_group_name') == 'GitHub Actions'
                                    and label in (job.get('labels') or ()) for job in jobs)
