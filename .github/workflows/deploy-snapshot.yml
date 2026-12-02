@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       fedora-release:
-        description: Fedora release (45 supports testing only)
+        description: Fedora release (45 supports testing and Edge)
         type: choice
         options: ['44', '45']
         default: '44'
@@ -156,8 +156,9 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.assemble.outputs.tag }}
+          FEDORA_RELEASE: ${{ inputs.fedora-release || '44' }}
         run: |
           for profile in fedora-minimal fedora-kde fedora-gnome; do
-            gh workflow run images.yml --repo "$GITHUB_REPOSITORY" --ref main -f profile="$profile"
+            gh workflow run images.yml --repo "$GITHUB_REPOSITORY" --ref main -f profile="$profile" -f fedora-release="$FEDORA_RELEASE"
           done
           echo "Dispatched images built from the feed serving $TAG." >> "$GITHUB_STEP_SUMMARY"

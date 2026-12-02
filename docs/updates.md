@@ -16,8 +16,8 @@ policies in `/usr/share/dnf5/vendors.d/aurora*.conf`. `aurora-release` and `auro
 it, so a Fedora Asahi Remix system that takes Aurora's platform packages gets the repository and the
 policies together. An image built for another channel keeps its own baseurl in the config file.
 
-The feed publishes signed Testing repositories for Fedora 44 and 45. The Fedora 45 endpoint is
-`https://aurorasilicon.org/fedora-aurora/45/testing/aarch64`; Stable and Edge remain Fedora 44 only.
+The feed publishes signed Testing and Edge repositories for Fedora 44 and 45. The Fedora 45 endpoints are
+`https://aurorasilicon.org/fedora-aurora/45/testing/aarch64` and `https://aurorasilicon.org/fedora-aurora/45/edge/aarch64`; Stable remains Fedora 44 only.
 dnf resolves `$releasever` for the release it is installing, so
 `dnf system-upgrade download --releasever=45` selects that endpoint on the Testing channel.
 This feed's availability does not by itself qualify an installed-system release upgrade.
@@ -281,6 +281,34 @@ gh workflow run deploy-snapshot.yml -R aurora-silicon/fedora-aurora --ref main -
 
 The second command deploys an existing signed snapshot instead of publishing a new one.
 
+### Aurora GCP RPM producers
+
+Testing verifies the native binary and source RPMs before signing. Main push and manual builds use
+the 32-vCPU pool for every aarch64 recipe except Firefox, the Flatpak GL builder, libva and
+mil-hwx-compiler; pull requests, those four and the x86 FEX guest recipes stay on GitHub's
+runners. A manual run can set `releases: 44` to build Fedora 44 only. The provenance contract covers these native Fedora 44 and 45 jobs from
+`main` in `rpms.yml` (workflow ID `388336729`).
+Under the GCP policy each RPM must have an attestation from the exact repository, source commit
+and workflow signer, with a certificate for the successful package job's run attempt.
+`runnerEnvironment` in that certificate stays `self-hosted`. Hosted producers keep their
+hosted-only attestation check.
+
+`rpm_provenance.gcp_build_invocations(metadata, repository, package, fedora, *, jobs=None, api=None)`
+takes the live run record and returns eligible invocation URIs mapped to job IDs.
+`verify_rpm(path, repository, source_sha, invocations)` verifies an original build output and
+returns its GCP invocation URI or `None` for verified hosted provenance. Testing records verified
+GCP evidence in the corresponding `builds.json` receipt under `gcp_provenance`. The record holds
+`schema` (1), `source_sha`, `run_id`, and `rpms`. Each entry in `rpms` is keyed by the original RPM
+filename and holds its unsigned `sha256`, `invocation_uri` and `job_id`.
+
+An Edge consumer can call
+`verified_gcp_receipt(receipt, live_run_metadata, repository, fedora, *, jobs=None, api=None)`
+after authenticating the hosted Testing snapshot attestation and checking the selected receipt
+against the published asset, source recipe and shared build tooling. It verifies coverage of all
+original RPMs and checks the recorded invocation against the live producing job. Use Testing's
+snapshot attestation to authenticate the signed RPM bytes, since signing changes their digests.
+Carried packages still require an eligible producer under the shared-tooling checks.
+
 ## Notes
 
 - Changing `rpms.yml`, `scripts/build-rpm`, `scripts/fetch-sources.py` or `scripts/build-receipt.py`
@@ -292,14 +320,24 @@ The second command deploys an existing signed snapshot instead of publishing a n
 
 ## Edge
 
-Edge is offered to the Macs whose chip family the adopted Edge train's rows qualify, one named machine per family; every other Mac stays on Nightly. The [Edge train document](https://github.com/aurora-silicon/aurora-distributions/blob/main/docs/edge-train.md) lists the families and machines. Its feed is `https://aurorasilicon.org/fedora-aurora/44/edge/aarch64` (Fedora 44 only), and it moves only with the adopted aurora-distributions Edge train.
+Edge is offered to the Macs whose chip family the adopted Edge train's rows qualify, one named machine per family; every other Mac stays on Nightly. The [Edge train document](https://github.com/aurora-silicon/aurora-distributions/blob/main/docs/edge-train.md) lists the families and machines. Its feeds are `https://aurorasilicon.org/fedora-aurora/44/edge/aarch64` (Fedora 44) and `https://aurorasilicon.org/fedora-aurora/45/edge/aarch64` (Fedora 45), and each moves only with the adopted aurora-distributions Edge train.
 
 | Step | How |
 |---|---|
-| Edge RPMs | `edge-staging/<pair>` branch with the kernel and Mesa pins (never merged), `rpms.yml` dispatched on it, then `edge-f44-sign-rpms.yml` on main (`sign=true`) |
-| Edge snapshot | `publish-edge.yml -f signing-run=<signer run> -f base-release=testing-YYYYMMDD.N` (add `-f mesa-signing-run=<edge-f44-sign-mesa-replacement.yml run>` when the pair's Mesa was re-signed separately, as for the alpha.2 respin): the Testing snapshot with its kernel and Mesa RPMs replaced by the signer's exact RPMs (`scripts/edge-snapshot.py`), refused if any `Requires` is unmet (`scripts/check-repository-closure`), repository metadata signed in `testing-signing`, release `edge-YYYYMMDD.N` with `edge-sources.json` |
-| Images | `images.yml -f channel=edge -f edge-snapshot=edge-YYYYMMDD.N -f profile=…`: KIWI installs from the snapshot's signed metadata (packages are its release assets); the installed `aurora.repo` follows the Edge feed; `edge-image-proof.json` (schema 2) is attested and shipped |
+| Edge snapshot (signed Testing base, F44/F45) | `publish-edge.yml -f fedora-release=44 -f linux-publication=<RUN_ID/ATTEMPT> -f base-release=testing-YYYYMMDD.N` (or `-f fedora-release=45 -f base-release=testing-f45-YYYYMMDD.N`, leaving `signing-run` empty): authenticates the Testing snapshot and its native build provenance (`scripts/verify-edge-base.py`), verifies the exact published Linux Edge attempt and Mesa `aurora-wip` ancestry, checks package closure (`scripts/check-repository-closure`), signs repository metadata in `testing-signing`, and publishes `edge-YYYYMMDD.N` (or `edge-f45-YYYYMMDD.N`) with `edge-sources.json` |
+| Edge snapshot (legacy F44 overlay) | `publish-edge.yml -f fedora-release=44 -f signing-run=<signer run> -f linux-publication=<RUN_ID/ATTEMPT> -f base-release=testing-YYYYMMDD.N` (add `-f mesa-signing-run=<edge-f44-sign-mesa-replacement.yml run>` when Mesa was re-signed separately): for a new overlay attempt, `-f linux-publication` is mandatory; omit `linux-publication` only when refreshing the Testing userspace of an already-adopted schema-v1 Fedora 44 overlay (bound to the adopted train's `signing_run`, pair, and signed kernel/Mesa manifest digests) |
+| Images | `images.yml -f fedora-release=44 -f channel=edge -f edge-snapshot=edge-YYYYMMDD.N -f profile=…` (pass `-f fedora-release=44` explicitly because `images.yml` defaults to `45`; use `-f fedora-release=45 -f edge-snapshot=edge-f45-YYYYMMDD.N` for Fedora 45): KIWI installs from the snapshot's signed metadata (packages are its release assets); the installed `aurora.repo` follows the Edge feed; `edge-image-proof.json` (schema 2) is attested and shipped |
 | Payloads | `publish-edge-payload.yml` per profile, after the train record is on aurora-distributions main |
-| Feed | `deploy-snapshot.yml -f channel=edge -f release-tag=edge-…`: serves only the snapshot the adopted train names, or a refresh carrying the very same signed kernel and Mesa RPMs (newer Testing userspace; `channel-site.py edge_gate`) |
+| Feed | `deploy-snapshot.yml -f fedora-release=44 -f channel=edge -f release-tag=edge-…` (or `-f fedora-release=45 -f release-tag=edge-f45-…`): serves only the snapshot the adopted train names, or a Fedora 44 refresh carrying the very same signed kernel and Mesa RPM digests (`channel-site.py edge_gate`) |
+
+For a native GCP package, Edge checks the receipt in the hosted Testing snapshot against the
+original unsigned build ZIP. The publisher adds only `gcp_provenance` to that receipt. A
+single RPM attestation must cover every original binary and source RPM and identify the
+same `main` run attempt as the recorded GCP job. Qualification branches are ineligible for
+production. Hosted packages continue to require a GitHub-hosted attestation and builder job.
+Replay uses the recorded attempt's live status and jobs; later reruns and unrelated
+attestations do not change that attempt's eligibility. Historical hosted snapshots may
+omit the GCP build script only when Git proves it absent in both compared trees. All
+other shared inputs remain required, and crossing a tooling change requires fresh builds.
 
 Edge carries Firefox's 7-day deadline, like Stable (`check-firefox-security.py`), so refresh snapshots keep Firefox current between trains. Neo installs from the alpha.1 and alpha.2 images have `enabled=0` in `aurora.repo`; the one-time command in the Edge train document moves them to the feed.

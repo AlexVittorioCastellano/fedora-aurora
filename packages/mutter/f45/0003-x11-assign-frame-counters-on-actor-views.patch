@@ -13,7 +13,6 @@ Match the existing after_paint and presented filtering when assigning the
 counter. Keep handle_updates running for every window as before.
 
 Signed-off-by: Ryan Murray <ryan@aurorasilicon.org>
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
 --- a/src/compositor/meta-window-actor-x11.c
 +++ b/src/compositor/meta-window-actor-x11.c

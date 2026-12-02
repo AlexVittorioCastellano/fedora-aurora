@@ -16,6 +16,8 @@ import xml.etree.ElementTree as ET
 HERE = Path(__file__).resolve().parent
 # The image keeps aurora-repos's file, so a later aurora-repos can replace it.
 REPOSITORY_FILE = HERE.parent / "packages/aurora-repos/aurora.repo"
+OVERRIDE_FILE = HERE.parent / "packages/aurora-repos/aurora-override.repo"
+BUILD_REPOSITORY_ALIAS = "aurora-image"
 PROFILES = {
     "fedora-kde": "Workstation-KDE",
     "fedora-gnome": "Workstation-GNOME",
@@ -59,6 +61,7 @@ PACKAGES = {
         "gamemode", "aurora-gamemode",
     ]),
 }
+INSTALLED = {name for _, names in PACKAGES.values() for name in names}
 # The Fedora hardware-support collection includes the stock firmware bundle.
 # The installer provisions firmware for the target Mac separately.
 STOCK_FIRMWARE = [
@@ -220,7 +223,10 @@ def prepare(source, destination, profile, repository_url, key, fingerprint, lock
                 if node.tag == "ignore":
                     name = node.get("name", "")
                     # Apply the full Aurora list once to the Common profile.
-                    if name in {"generic-release*", "generic-logos*", *STOCK_FIRMWARE}:
+                    # Upstream also ignores packages Aurora installs (the PCIe
+                    # eGPU firmware); dnf5 refuses a request that matches only
+                    # excluded packages, so those ignores go.
+                    if name in {"generic-release*", "generic-logos*", *STOCK_FIRMWARE, *INSTALLED}:
                         parent.remove(node)
         write_xml(tree, path)
 
@@ -261,8 +267,15 @@ def prepare(source, destination, profile, repository_url, key, fingerprint, lock
     (destination / key_name).write_bytes(key_bytes)
     repository = ET.Element("image")
     # Package signatures are checked as for the Fedora repositories above.
+    # The build repository has its own alias. aurora-repos ships a dnf5
+    # override for the [aurora] repository (repo_gpgcheck=1), and once that
+    # package is in the image root dnf5 applies it to a KIWI repository of the
+    # same name too. KIWI imports <signing> keys into the rpm database but
+    # writes no gpgkey= line, so the metadata check finds no key and dnf5
+    # leaves the repository empty: every Aurora package then has "no match".
+    # The installed system keeps the [aurora] repository file written below.
     node = ET.SubElement(repository, "repository", {
-        "type": "rpm-md", "alias": "aurora", "sourcetype": "baseurl", "priority": "1",
+        "type": "rpm-md", "alias": BUILD_REPOSITORY_ALIAS, "sourcetype": "baseurl", "priority": "1",
         "package_gpgcheck": "true",
     })
     origin = ET.SubElement(node, "source", {"path": kiwi_source})

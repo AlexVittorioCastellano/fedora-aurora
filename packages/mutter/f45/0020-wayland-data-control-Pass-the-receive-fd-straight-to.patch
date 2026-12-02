@@ -19,7 +19,6 @@ seconds).
 Owners that are not Wayland sources, such as the clipboard manager's
 saved copy, still go through meta_selection_transfer_async().
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  src/wayland/meta-selection-source-wayland-private.h |  2 ++
  src/wayland/meta-selection-source-wayland.c         |  6 ++++++

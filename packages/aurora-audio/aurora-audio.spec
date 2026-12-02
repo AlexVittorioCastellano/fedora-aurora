@@ -1,7 +1,7 @@
-%global commit ca824f8db4d5a79a8221c054649f52a5b37af94d
+%global commit a7e71f78d45f919e3e75f720f13320fa1989ff62
 Name: aurora-audio
 Version: 4.1
-Release: 20%{?dist}
+Release: 21%{?dist}
 Summary: Aurora Apple Silicon audio profiles
 License: MIT
 URL: https://github.com/aurora-silicon/asahi-audio
@@ -94,12 +94,18 @@ cp -p %{SOURCE6} README.aurora-audio.md
 %{_prefix}/lib/dracut/modules.d/90aurora-audio/
 
 %changelog
-* Mon Nov 30 2026 Ryan Murray <ryan@aurorasilicon.org> - 4.1-20
+* Thu Dec 03 2026 Ryan Murray <ryan@aurorasilicon.org> - 4.1-21
 - Ship aurora-speaker-stack (CLI, man page, README) for the optional one-command
   speakersafetyd user opt-out (aurora-speaker-stack select speakersafetyd|sgv2,
   status, and interlock-apply for the per-bind kernel interlock), and run
   aurora-speaker-stack migrate --on-upgrade in %posttrans to mask legacy units
   unless the user explicitly opted out.
+
+* Thu Dec 03 2026 Ryan Murray <ryan@aurorasilicon.org> - 4.1-20
+- Move to asahi-audio a7e71f78 (asahi-audio#52: macOS-style device names,
+  Headphones / External Microphone jack rules, HDMI/DisplayPort card labels,
+  generalized lpai disable and AOP mic card hide).
+- Refresh 0001-install-no-speaker-graphs.patch against a7e71f78 (0 fuzz).
 
 * Mon Nov 30 2026 Ryan Murray <ryan@aurorasilicon.org> - 4.1-19
 - Move to asahi-audio ca824f8d: let the built-in card go off when nothing of

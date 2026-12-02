@@ -1,10 +1,10 @@
-%global commit e0672aca6aa310bfecfd5c581043e016b085239a
+%global commit 5144ca722ba007bace65991f79718b6e03bae859
 %global shortcommit %{lua:print(string.sub(rpm.expand("%{commit}"), 1, 12))}
-%global snapdate 20261128
+%global snapdate 20261203
 
 Name: aurora-speaker-upgrade
 Version: 0.1
-Release: 0.30.%{snapdate}git%{shortcommit}%{?dist}
+Release: 0.35.%{snapdate}git%{shortcommit}%{?dist}
 Summary: Move the speakers to speakerguardd v2 with this Mac's own tuning
 # The vendored installer collector (asahi_firmware) and the AEA range port
 # (from macos-firmware-extract) are MIT as well.
@@ -69,6 +69,21 @@ systemctl --no-reload --preset-mode=enable-only preset aurora-speaker-upgrade.se
 %{_presetdir}/50-aurora-speaker-upgrade.preset
 
 %changelog
+* Thu Dec 03 2026 Ryan Murray <ryan@aurorasilicon.org> - 0.1-0.35.20261203git5144ca722ba0
+- Co-pin to speakerguardd main 5144ca72 alongside speakerguardd-v2 (#269, #326-#329).
+
+* Wed Dec 02 2026 Ryan Murray <ryan@aurorasilicon.org> - 0.1-0.34.20261202gitc0b70bf32ae4
+- Co-pin to speakerguardd main c0b70bf3: #325 (speaker protection graph on a dedicated PipeWire RT data loop), #324 (tuning manifest digests in refusal_key()), CI-only #319.
+
+* Tue Dec 01 2026 Ryan Murray <ryan@aurorasilicon.org> - 0.1-0.33.20261201gitaecce8f6f3e1
+- Co-pin to speakerguardd main aecce8f6: #317 (runtime vendorfw lookup), #320/#321/#322 (derive lsm2 fills on Linux from the pinned IPSW and drop live macOS readback).
+
+* Tue Dec 01 2026 Ryan Murray <ryan@aurorasilicon.org> - 0.1-0.32.20261201gitb6ed8eccab66
+- Co-pin to speakerguardd main b6ed8ecc: #313 (leave upgrade scratch directory to the lock holder), #309 (J813 AID42 playback rows).
+
+* Mon Nov 30 2026 Ryan Murray <ryan@aurorasilicon.org> - 0.1-0.31.20261130git51a0d09f4b5b
+- Co-pin to speakerguardd main 51a0d09f: #292 (six-lane LSID static release for K114/K116; speakers without playback rows stay held), #306 (band-0 gain lead law), #219 (K114c sense on the v2 path), #279, #300, #302, #303, #304, #305.
+
 * Sat Nov 28 2026 Ryan Murray <ryan@aurorasilicon.org> - 0.1-0.30.20261128gite0672aca6aa3
 - Co-pin to speakerguardd main e0672aca: #294 (no fallback to the older speaker daemons), #299 (a boot run waits for the speaker card and the restore image), #295 (migration after the Stage 2 commit), #297, #283, #290, #285, #286, #275.
 

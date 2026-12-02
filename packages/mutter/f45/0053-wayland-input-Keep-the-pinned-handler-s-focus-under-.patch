@@ -14,7 +14,6 @@ The pinned handler is the session lock; let it keep focusing its
 surfaces whatever else grabs the stage. Events are still routed to it
 by the event filter, so the grabbing actor gets none of them.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  src/wayland/meta-wayland-input.c | 8 ++++++--
  1 file changed, 6 insertions(+), 2 deletions(-)

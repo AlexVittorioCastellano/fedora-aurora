@@ -1,4 +1,4 @@
-%global commit 4a42f31050028aa7b9e5dc007e7ea231acc66356
+%global commit 9177b2d474f8796f237c7429a0770ff55ca6e1cd
 %global krel %{version}-%{release}.aarch64
 %global debug_package %{nil}
 # modules_install signs every module (CONFIG_MODULE_SIG_ALL) after
@@ -14,7 +14,7 @@
 %global ctxr_execmem 1
 Name: kernel-aurora
 Version: 7.3.0
-Release: 46%{?dist}.aurora
+Release: 51%{?dist}.aurora
 Summary: Aurora kernel for Apple Silicon Macs
 License: GPL-2.0-only
 URL: https://github.com/aurora-silicon/linux
@@ -50,9 +50,10 @@ Conflicts: aurora-fido < 0.2.0-2
 # SN012776 amp settings come from the DT that aura 1.0.0b5 fills in
 # (https://github.com/aurora-silicon/linux/pull/981,
 # https://github.com/aurora-silicon/aura/pull/75); under an older Stage 2
-# the speakers stay off. This pin's device trees were qualified with
-# aura 1.0.0b17 (the Stage 2 this repository ships), so require it.
-Requires: aura >= 1.0.0~b17
+# the speakers stay off. This pin's J473 device tree runs HDMI from the
+# primary display processor (linux#3405), which needs aura 1.0.0b18
+# (aura#544), so require it.
+Requires: aura >= 1.0.0~b18
 # apple-avd loads apple/avd-fw-v*.bin from /usr/lib/firmware; without the
 # images the decoder does not probe. Its queued transport needs queue ABI 2
 # with per-image codec VP pools (avd-fw 6756ca99), and the T8122 (M3) device
@@ -185,6 +186,34 @@ fi
 %{_docdir}/aurora-userpages/
 
 %changelog
+* Wed Dec 02 2026 Ryan Murray <ryan@aurorasilicon.org> - 7.3.0-51
+- Pin aurora-silicon/linux main at 9177b2d4 (merge of linux#3916), the
+  nightly freeze kernel. It carries linux#3886, which reverts linux#3668 and
+  eb64ee5f (they reset the M1 Pro/Max at s2idle), and linux#3907 (the M3
+  G16 GPU binds again).
+  config and fedora.config are unchanged; olddefconfig leaves the new
+  CONFIG_CPU_IDLE_GOV_TEO_DEFAULT unset.
+
+* Wed Dec 02 2026 Aurora Silicon <hey@djdev.me> - 7.3.0-50
+- Pin aurora-silicon/linux main at 6c83a2a6 for Edge qualification.
+
+* Wed Dec 02 2026 Aurora Silicon <hey@djdev.me> - 7.3.0-49
+- Track aurora-silicon/linux main at f53f2fe.
+
+* Tue Dec 01 2026 Ryan Murray <ryan@aurorasilicon.org> - 7.3.0-48
+- Pin aurora-silicon/linux main at ca5ea532 (merge of linux#2673, J713 USB-C
+  external display). Adds linux#2962, #3356, #3638, #3677, #3405 and #3689;
+  #3689 accepts the byte-sized OSLog buffer aura 1.0.0b18 hands the DCP over
+  with. config and fedora.config are unchanged; olddefconfig resolves the two
+  lines asahi.config gained (CONFIG_HID_APPLE_MTP_KIWI=m, CONFIG_USB_BILLBOARD=m).
+- Require aura 1.0.0b18, the Stage 2 these device trees need (aura#544).
+
+* Sat Nov 28 2026 Ryan Murray <ryan@aurorasilicon.org> - 7.3.0-47
+- Enable CONFIG_DRM_AMDGPU_SI, CONFIG_DRM_AMDGPU_CIK, and CONFIG_DRM_AMD_DC_SI
+  in kernel-aurora/config so GCN 1.0/1.1/1.2 eGPUs can bind amdgpu, matching
+  aurora_defconfig.
+- Pin published Linux 844781f1 with the Radeon and AMDGPU fixes in #3464 and #3466.
+
 * Sat Nov 28 2026 Ryan Murray <ryan@aurorasilicon.org> - 7.3.0-46
 - Pin aurora-silicon/linux main at 4a42f310. Adds the K114s dark-panel fix
   (linux#3427: keep iBoot's refresh rate) and linux#3416, #3436, #3358 and

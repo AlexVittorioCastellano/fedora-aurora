@@ -35,7 +35,6 @@ enabled head get 'failed'; configurations made against an outdated
 serial get 'cancelled'. The monitors.xml policy that disables D-Bus
 configuration disables this protocol too.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  src/backends/meta-monitor-manager-private.h  |    4 +
  src/backends/meta-monitor-manager.c          |    2 +-

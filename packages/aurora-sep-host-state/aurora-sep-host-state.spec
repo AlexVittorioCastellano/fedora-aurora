@@ -1,7 +1,7 @@
-%global commit b7013b95052db8265b28feec22793254fe0f3d2b
+%global commit 068b56677595bd5db90769c633f3cb21d91da27d
 Name:           aurora-sep-host-state
 Version:        1
-Release:        1%{?dist}
+Release:        2%{?dist}
 Summary:        Recover a SEP host-state store that a power cut left short
 
 License:        MIT
@@ -60,6 +60,9 @@ make -C host-state install DESTDIR=%{buildroot} PREFIX=%{_prefix} \
 %{_presetdir}/90-aurora-sep-host-state-repair.preset
 
 %changelog
+* Tue Dec 01 2026 Ryan Murray <ryan@aurorasilicon.org> - 1-2
+- Align aurora-sep-userspace source pin to 068b5667.
+
 * Sat Nov 21 2026 Ryan Murray <ryan@aurorasilicon.org> - 1-1
 - First package: aurora-sep-userspace host-state/ at b7013b95
   (aurora-sep-userspace#36 by sioodmy), the same recovery nixos-aurora#313

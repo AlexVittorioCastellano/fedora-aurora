@@ -12,7 +12,6 @@ parent is an invalid_popup_parent error, as before.
 The popup window is transient for the layer surface window, so it is
 stacked above it in the same layer.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  src/wayland/meta-wayland-xdg-shell.c | 101 +++++++++++++++++++++------
  src/wayland/meta-wayland-xdg-shell.h |   5 ++

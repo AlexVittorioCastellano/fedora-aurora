@@ -1,8 +1,8 @@
-%global commit 36623c0a4a5a3e2a94fedd5f0874258d8126648d
+%global commit d1c183b2c39e8be2a5ffd3b99c350c241b793725
 %global debug_package %{nil}
 Name: mesa-aurora
 Version: 26.3.0
-Release: 34%{?dist}.aurora
+Release: 38%{?dist}.aurora
 Summary: Aurora OpenGL, Vulkan and VA-API drivers for Apple Silicon and PCIe eGPUs
 License: MIT
 URL: https://github.com/aurora-silicon/mesa
@@ -232,6 +232,22 @@ strings %{buildroot}%{_libdir}/libvulkan_asahi.so | grep -F "Mesa " | grep -F "(
 %{_libdir}/libRusticlOpenCL.so
 
 %changelog
+* Wed Dec 02 2026 Aurora Silicon <hey@djdev.me> - 26.3.0-38
+- Pin aurora-silicon/mesa aurora-wip at d1c183b2.
+
+* Tue Dec 01 2026 Aurora Silicon <hey@djdev.me> - 26.3.0-37
+- Track aurora-silicon/mesa aurora-wip at 8a40c21.
+- Upstream head: Revert the shader-upload size reduction (mesa#1464).
+
+* Tue Dec 01 2026 Aurora Silicon <hey@djdev.me> - 26.3.0-36
+- Track aurora-silicon/mesa aurora-wip at 2f9ebad.
+- Include the padded-RGB copy fix from mesa#1451.
+
+* Tue Dec 01 2026 Aurora Silicon <hey@djdev.me> - 26.3.0-35
+- Track aurora-silicon/mesa aurora-wip at 0f7256e.
+- Upstream head: Merge pull request #1430 from aurora-silicon/feat/agx-cmat-k-relabel
+- Includes mesa#1121: a depth load after a clear-only render pass waits for the clear.
+
 * Sat Nov 28 2026 Ryan Murray <ryan@aurorasilicon.org> - 26.3.0-34
 - Enable PCIe eGPU Gallium (radeonsi, r600, r300, iris, crocus, nouveau), Vulkan (RADV, ANV, Hasvk, NVK) and VA-API drivers alongside Asahi/Borealis, LLVM-free via ACO.
 - Carry the 16 KiB CPU-page-size RADV VM pad-page fix (radv_amdgpu_bo.c).

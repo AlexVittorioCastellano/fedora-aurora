@@ -29,30 +29,70 @@ class Refused(RuntimeError):
     pass
 
 
-# aura's version tags (aura's version.sh): its VERSION, then -g<commit> off a
-# release tag and -dirty. A point release such as 1.0.0b13.1 follows its beta.
+# aura's version tags (aura's version.sh): its VERSION, then -<count>-g<commit>
+# or -g<commit> off a release tag and -dirty. A point release such as 1.0.0b13.1
+# follows its beta.
 AURA_TAG = re.compile(r'(?:aura[- v]?)?v?(\d+)\.(\d+)\.(\d+)(?:b(\d+))?(?:\.(\d+))?'
-                      r'(?:-(?:[0-9]+-)?g[0-9a-f]+)?(?:-dirty)?')
-TRIAL_STAGE1 = (1, 0, 0, 0, 4, 0)       # aura-try
-RECORDING_STAGE1 = (1, 0, 0, 0, 12, 0)  # records the image it loads (aura secboot.c)
+                      r'(?:-(?:([0-9]+)-)?(g[0-9a-f]+))?(?:-dirty)?')
+TRIAL_STAGE1 = (1, 0, 0, 0, 4, 0, 0)       # aura-try
+RECORDING_STAGE1 = (1, 0, 0, 0, 12, 0, 0)  # records the image it loads (aura secboot.c)
 
 
-def aura_release(version, aura=False):
-    """An aura release as a tuple that sorts as releases do, or None.
-
-    1.0.0b13 < 1.0.0b13.1 < 1.0.0 < 1.0.1b1. The build (-g<commit>, -dirty) is
-    left out: two builds of one release have no order anyone can read. Unless
-    `aura` says the version is aura's, one without a beta number counts only
-    when it starts with aura or 1.0.0: Asahi's m1n1 (1.4.x, 1.6.1) uses other
-    numbers for other code.
-    """
+def _aura_parts(version, aura=False):
     match = AURA_TAG.fullmatch(version or '')
     if not match or (match[4] is None and not aura and
                      not version.startswith(('aura', '1.0.0', 'v1.0.0'))):
         return None
     major, minor, patch = map(int, match.group(1, 2, 3))
     beta = match[4]
-    return (major, minor, patch, 0 if beta is not None else 1, int(beta or 0), int(match[5] or 0))
+    base = (major, minor, patch, 0 if beta is not None else 1,
+            int(beta or 0), int(match[5] or 0))
+    if match[6] is not None:
+        return base, int(match[6]), False
+    if match[7] is not None:
+        return base, None, True
+    return base, 0, False
+
+
+def aura_release(version, aura=False):
+    """An aura release as a tuple that sorts as releases do, or None.
+
+    1.0.0b13 < 1.0.0b13-10-g... < 1.0.0b13-50-g... < 1.0.0b13.1 < 1.0.0 < 1.0.1b1.
+    An uncounted build (-g<commit>, -dirty) has build count 0 in this tuple, so
+    two uncounted builds of one release stay unordered while builds carrying
+    the commit count since the release tag (-<N>-g<commit>) sort in commit
+    order. Unless `aura` says the version is aura's, one without a beta number
+    counts only when it starts with aura or 1.0.0: Asahi's m1n1 (1.4.x, 1.6.1)
+    uses other numbers for other code.
+    """
+    parts = _aura_parts(version, aura=aura)
+    if parts is None:
+        return None
+    base, count, _uncounted = parts
+    return (*base, count or 0)
+
+
+def aura_is_older(candidate, running, running_aura=False):
+    """True when `candidate` is strictly older than `running`.
+
+    Compares the base release first. Within one base release, commit counts
+    (-<N>-g<commit>) order counted post-tag builds against each other and above
+    the exact release tag, while an uncounted development build (-g<commit>,
+    such as one built from an extracted source archive without git history) has
+    unknown commit distance and is not treated as older than a counted build of
+    the same base release.
+    """
+    old = _aura_parts(running, aura=running_aura)
+    new = _aura_parts(candidate or '', aura=True)
+    if old is None or new is None:
+        return False
+    old_base, old_count, old_uncounted = old
+    new_base, new_count, new_uncounted = new
+    if new_base != old_base:
+        return new_base < old_base
+    if old_uncounted or new_uncounted:
+        return False
+    return new_count < old_count
 
 
 def aura_tag(image):
@@ -673,8 +713,7 @@ class Update:
             return None
         running, aura = self.stage2_version()
         built = aura_tag(payload)
-        old, new = aura_release(running, aura), aura_release(built or '', aura=True)
-        if old is None or new is None or new >= old:
+        if not aura_is_older(built, running, running_aura=aura):
             return None
         return (f"the candidate's aura {built} is older than the running Stage 2 {running} "
                 "(run 'sudo update-aura --allow-downgrade' once to allow it)")
