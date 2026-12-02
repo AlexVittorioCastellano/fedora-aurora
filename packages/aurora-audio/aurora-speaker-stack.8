@@ -49,7 +49,10 @@ lock), whose WirePlumber fragment
 is linked into
 .I /etc/wireplumber/wireplumber.conf.d/
 only while \fBspeakersafetyd\fR is selected; \fBselect sgv2\fR and the upgrade
-migration of a default install remove the link. Before switching, the command
+migration of a default install remove the link. On NixOS the module adds the
+package to WirePlumber's configuration while \fBaurora.speakers.stack\fR is
+\fBspeakersafetyd\fR, and the check runs after \fBnixos-rebuild switch\fR
+(restoring the previous configuration if it fails). Before switching, the command
 checks that this Mac's complete speaker DSP chain is installed: a WirePlumber
 rule creating a speaker graph for the speaker PCM, the graph and every FIR it
 loads, the rule giving the speaker PCM the node name the graph targets, and the
