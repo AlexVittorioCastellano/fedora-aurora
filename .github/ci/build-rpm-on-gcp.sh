@@ -11,11 +11,16 @@ esac
 [[ $package =~ ^[a-z0-9][a-z0-9-]*$ ]] || exit 2
 spec="packages/$package/$package.spec"
 test -f "$spec"
-# x86 FEX guest recipes, Firefox (its build tree outgrows a pool slot's disk) and
-# the Flatpak GL builder (privileged bubblewrap sandbox) stay on GitHub's runners.
-if grep -qxE '# aurora-builder: (x86_64|heavy)' "$spec" || [[ $package == aurora-flatpak-gl ]]; then
+# x86 FEX guest recipes, Firefox (its build tree outgrows a pool slot's disk),
+# the Flatpak GL builder (privileged bubblewrap sandbox), libva (its
+# ThreadSanitizer test dies with SIGILL here) and mil-hwx-compiler (its
+# Objective-C configure check fails here) stay on GitHub's runners.
+if grep -qxE '# aurora-builder: (x86_64|heavy)' "$spec"; then
   exit 2
 fi
+case "$package" in
+  aurora-flatpak-gl|libva-v4l2-request-avd|mil-hwx-compiler) exit 2 ;;
+esac
 
 disk=/var/lib/aurora-ci
 mountpoint -q "$disk"
@@ -68,8 +73,11 @@ podman run --rm --pull=missing --security-opt=no-new-privileges \
       export CCACHE_STATSLOG=/tmp/aurora-ccache-stats
     fi
     # Jobs on one VM share the source cache; one source fetch runs at a time.
-    flock /src/cache/sources/.aurora-fetch.lock \
-      python3 scripts/fetch-sources.py --fedora-release "$AURORA_FEDORA_RELEASE" "$1"
+    # Recipes without a source pin carry their sources (build-rpm skips them too).
+    if python3 -c "import sys; sys.path.insert(0, \"scripts\"); import fedoralib; sys.exit(sys.argv[1] not in fedoralib.sources(\".\", int(sys.argv[2])))" "$1" "$AURORA_FEDORA_RELEASE"; then
+      flock /src/cache/sources/.aurora-fetch.lock \
+        python3 scripts/fetch-sources.py --fedora-release "$AURORA_FEDORA_RELEASE" "$1"
+    fi
     printf "Building %s for Fedora %s with %s jobs\n" "$1" "$AURORA_FEDORA_RELEASE" "$AURORA_BUILD_JOBS"
     bash scripts/build-rpm "$1"
     if [[ $AURORA_CACHED == 1 ]]; then

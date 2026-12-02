@@ -94,12 +94,15 @@ jobs:
   rpm:
     needs: plan
     if: needs.plan.outputs.builds != '[]'
-    # Main builds use the 32-vCPU pool; pull requests and the Flatpak GL
-    # builder, which needs a privileged bubblewrap sandbox, stay hosted.
+    # Main builds use the 32-vCPU pool. Pull requests stay hosted, and so do
+    # the Flatpak GL builder (privileged bubblewrap sandbox), libva's
+    # ThreadSanitizer test (SIGILL on the pool) and mil-hwx-compiler (its
+    # Objective-C configure check fails there); .github/ci/build-rpm-on-gcp.sh
+    # refuses the same three.
     runs-on: >-
       ${{ vars.AURORA_FEDORA_GCP_ARM64 == 'on' && github.repository == 'aurora-silicon/fedora-aurora' &&
           github.ref == 'refs/heads/main' && github.event_name != 'pull_request' &&
-          matrix.package != 'aurora-flatpak-gl' &&
+          !contains(fromJSON('["aurora-flatpak-gl", "libva-v4l2-request-avd", "mil-hwx-compiler"]'), matrix.package) &&
           fromJSON('{"group":"aurora-gcp-arm64","labels":"aurora-gcp-arm64"}') || 'ubuntu-24.04-arm' }}
     timeout-minutes: 180
     permissions:
