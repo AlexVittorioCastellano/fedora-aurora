@@ -862,6 +862,17 @@ class SpecTests(unittest.TestCase):
         patch = (ROOT / 'packages/aurora-audio/0001-install-no-speaker-graphs.patch').read_text()
         self.assertIn('-\tinstall -pm0644 conf/asahi-lock-volume.lua', patch)
         self.assertNotRegex(patch, r'(?m)^\+.*filter-path = .*/graph')
+        # The Asahi speaker DSP of the speakersafetyd user opt-out is an
+        # opt-in subpackage: aurora-audio's own files exclude it, nothing
+        # requires it, and %check keeps it out of wireplumber.conf.d
+        # (aurora-speaker-stack links its fragment in).
+        self.assertRegex(audio, r'(?m)^%package legacy-speakers$')
+        self.assertRegex(audio, r'(?m)^Requires: %\{name\} = %\{version\}-%\{release\}$')
+        self.assertRegex(audio, r'(?m)^%exclude %\{_datadir\}/asahi-audio/\*/graph\*\.json$')
+        self.assertRegex(audio, r'(?m)^%exclude %\{_datadir\}/wireplumber/scripts/device/asahi-lock-volume\.lua$')
+        self.assertIn("-path '*/wireplumber.conf.d/*'", audio)
+        for spec in (ROOT / 'packages').glob('*/*.spec'):
+            self.assertNotRegex(spec.read_text(), r'(?m)^(Requires|Recommends|Supplements):.*aurora-audio-legacy-speakers', spec)
         # Kept: the period-interrupt rule and the dracut module.
         self.assertIn('99-aurora-speaker-irq.conf', audio)
         self.assertIn('90aurora-audio/module-setup.sh', audio)
