@@ -14,7 +14,7 @@
 %global ctxr_execmem 1
 Name: kernel-aurora
 Version: 7.3.0
-Release: 50%{?dist}.aurora
+Release: 51%{?dist}.aurora
 Summary: Aurora kernel for Apple Silicon Macs
 License: GPL-2.0-only
 URL: https://github.com/aurora-silicon/linux
@@ -186,6 +186,11 @@ fi
 %{_docdir}/aurora-userpages/
 
 %changelog
+* Wed Dec 02 2026 Aurora Silicon <hey@djdev.me> - 7.3.0-51
+- Enable CONFIG_TYPEC_TPS6598X_DEBUG_COMMANDS in kernel-aurora/config, the
+  root-only debugfs interface tuxvdmtool uses to reboot a Mac on a USB-C
+  cable from this one.
+
 * Wed Dec 02 2026 Aurora Silicon <hey@djdev.me> - 7.3.0-50
 - Pin aurora-silicon/linux main at 6c83a2a6 for Edge qualification.
 
