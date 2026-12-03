@@ -1,7 +1,7 @@
-%global commit a7e71f78d45f919e3e75f720f13320fa1989ff62
+%global commit c8cf085ad288155d897337a8249c97b2364e62ad
 Name: aurora-audio
 Version: 4.1
-Release: 22%{?dist}
+Release: 23%{?dist}
 Summary: Aurora Apple Silicon audio profiles
 License: MIT
 URL: https://github.com/aurora-silicon/asahi-audio
@@ -94,7 +94,7 @@ test -s check-root/usr/share/wireplumber/scripts/device/asahi-jack-switch.lua
 for f in $(grep -o '/usr/share/asahi-audio/[^"]*' "$wp"); do
     test -s "check-root$f"
 done
-for board in j293 j313 j314 j316 j413 j415 j604 j614 j616 j700 j714; do
+for board in j293 j313 j314 j316 j413 j415 j604 j614 j616 j700 j704 j714; do
     test -s "check-root/usr/share/asahi-audio/$board/mic.json"
 done
 python3 -I %{SOURCE4} --help >/dev/null
@@ -139,6 +139,12 @@ cp -a legacy-speakers/. %{buildroot}/
 %{_datadir}/aurora-audio/
 
 %changelog
+* Thu Dec 03 2026 DjDeveloperr <hey@djdev.me> - 4.1-23
+- Move to asahi-audio c8cf085a (#54: the headphone jack is "External
+  Headphones"; #55: J704 microphone graph).
+- Refresh 0001 and 0002 for the J704 microphone rule (0 fuzz). J704 has no
+  Asahi speaker graph; aurora-audio-legacy-speakers is unchanged.
+
 * Thu Dec 03 2026 Ryan Murray <ryan@aurorasilicon.org> - 4.1-22
 - Add the opt-in aurora-audio-legacy-speakers subpackage: the Asahi speaker
   graphs, FIRs and raw speaker volume lock (cut from the same asahi-audio

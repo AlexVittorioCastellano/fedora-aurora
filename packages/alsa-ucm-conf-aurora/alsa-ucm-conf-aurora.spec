@@ -1,7 +1,7 @@
-%global commit efcf20d5e72af5d7f65b422483c5aef251f0b975
+%global commit 2415056469fc07e97693dccb558ab3f305dff75a
 Name: alsa-ucm-conf-aurora
 Version: 10
-Release: 10%{?dist}
+Release: 11%{?dist}
 Summary: Aurora ALSA use-case profiles
 License: BSD-3-Clause
 URL: https://github.com/aurora-silicon/alsa-ucm-conf-asahi
@@ -28,6 +28,10 @@ cp -a ucm2 %{buildroot}%{_datadir}/alsa/
 %{_datadir}/alsa/ucm2/*
 
 %changelog
+* Thu Dec 03 2026 DjDeveloperr <hey@djdev.me> - 10-11
+- Move to alsa-ucm-conf-asahi 24150564 (#39: the headphone jack is "External
+  Headphones"; #40: J704 microphone array uses the 3-channel HiFi profile).
+
 * Thu Dec 03 2026 Ryan Murray <ryan@aurorasilicon.org> - 10-10
 - Move to alsa-ucm-conf-asahi efcf20d5 (alsa-ucm-conf-asahi#38: macOS-style
   External Microphone jack and desktop Speakers labels).

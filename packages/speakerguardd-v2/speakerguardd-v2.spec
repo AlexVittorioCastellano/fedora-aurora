@@ -1,4 +1,4 @@
-%global commit 5144ca722ba007bace65991f79718b6e03bae859
+%global commit dd5cc41ebe4b9a941f616292bde047aa29056773
 %global shortcommit %{lua:print(string.sub(rpm.expand("%{commit}"), 1, 12))}
 %global snapdate 20261203
 %global selinuxtype targeted
@@ -8,7 +8,7 @@
 
 Name: speakerguardd-v2
 Version: 1.0.0~alpha.2
-Release: 0.69.%{snapdate}git%{shortcommit}%{?dist}
+Release: 0.70.%{snapdate}git%{shortcommit}%{?dist}
 Summary: In-graph speaker protection for Apple Silicon Macs (speakerguardd 1.0)
 # aurora-speaker-tuning is based on aurora-audio-dsp by saku, also MIT.
 License: MIT
@@ -242,6 +242,12 @@ fi
 %ghost %verify(not md5 size mode mtime) %{_sharedstatedir}/selinux/%{selinuxtype}/active/modules/200/%{modulename}
 
 %changelog
+* Thu Dec 03 2026 DjDeveloperr <hey@djdev.me> - 1.0.0~alpha.2-0.70.20261203gitdd5cc41ebe4b
+- Co-pin to speakerguardd main dd5cc41e: #330 (ADT from sysfs in
+  aurora-speaker-upgrade), #331 (runuser from /usr/sbin), #332 (family device
+  names from pre-#329 self-check records, raw microphone labels), #333 (J704
+  playback rows).
+
 * Thu Dec 03 2026 Ryan Murray <ryan@aurorasilicon.org> - 1.0.0~alpha.2-0.69.20261203git5144ca722ba0
 - Co-pin to speakerguardd main 5144ca72: #269 (mux grant hold), #326/#327/#328 (7.1.4 spatial audio), #329 (macOS-style runtime device names and hidden raw mic array).
 
