@@ -1,7 +1,7 @@
-%global commit caa52d5fd3d29d0c4c52d57c80cfa7f0ddd69a50
+%global commit efcf20d5e72af5d7f65b422483c5aef251f0b975
 Name: alsa-ucm-conf-aurora
 Version: 10
-Release: 9%{?dist}
+Release: 10%{?dist}
 Summary: Aurora ALSA use-case profiles
 License: BSD-3-Clause
 URL: https://github.com/aurora-silicon/alsa-ucm-conf-asahi
@@ -28,6 +28,10 @@ cp -a ucm2 %{buildroot}%{_datadir}/alsa/
 %{_datadir}/alsa/ucm2/*
 
 %changelog
+* Thu Dec 03 2026 Ryan Murray <ryan@aurorasilicon.org> - 10-10
+- Move to alsa-ucm-conf-asahi efcf20d5 (alsa-ucm-conf-asahi#38: macOS-style
+  External Microphone jack and desktop Speakers labels).
+
 * Mon Nov 30 2026 Ryan Murray <ryan@aurorasilicon.org> - 10-9
 - Move to alsa-ucm-conf-asahi caa52d5f (alsa-ucm-conf-asahi#35: discover the
   internal microphone jack on the card).

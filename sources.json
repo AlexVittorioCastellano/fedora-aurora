@@ -17,11 +17,11 @@
   },
   "kernel-aurora": {
     "repository": "https://github.com/aurora-silicon/linux",
-    "commit": "6c83a2a6453968b794a7925f0d6b59bc4d4592b3",
+    "commit": "9177b2d474f8796f237c7429a0770ff55ca6e1cd",
     "version": "7.3.0",
-    "source_url": "https://codeload.github.com/aurora-silicon/linux/tar.gz/6c83a2a6453968b794a7925f0d6b59bc4d4592b3",
-    "archive_root": "linux-6c83a2a6453968b794a7925f0d6b59bc4d4592b3",
-    "sha256": "fd434971a903f8abbe7c4ef8c4dbf59443cc177dac2790b7aca9746559347f4f"
+    "source_url": "https://codeload.github.com/aurora-silicon/linux/tar.gz/9177b2d474f8796f237c7429a0770ff55ca6e1cd",
+    "archive_root": "linux-9177b2d474f8796f237c7429a0770ff55ca6e1cd",
+    "sha256": "0d67c85a17a8d3eed00d15cf223d342be9a86527e490792b3eb0c18c25e23e67"
   },
   "aura": {
     "repository": "https://github.com/aurora-silicon/aura",
@@ -87,19 +87,19 @@
   },
   "alsa-ucm-conf-aurora": {
     "repository": "https://github.com/aurora-silicon/alsa-ucm-conf-asahi",
-    "commit": "caa52d5fd3d29d0c4c52d57c80cfa7f0ddd69a50",
+    "commit": "efcf20d5e72af5d7f65b422483c5aef251f0b975",
     "version": "10",
-    "source_url": "https://codeload.github.com/aurora-silicon/alsa-ucm-conf-asahi/tar.gz/caa52d5fd3d29d0c4c52d57c80cfa7f0ddd69a50",
-    "archive_root": "alsa-ucm-conf-asahi-caa52d5fd3d29d0c4c52d57c80cfa7f0ddd69a50",
-    "sha256": "edb570574ee5c09565e992c54db3b362a82fd1b7e45c8eea8bbb3287442ac745"
+    "source_url": "https://codeload.github.com/aurora-silicon/alsa-ucm-conf-asahi/tar.gz/efcf20d5e72af5d7f65b422483c5aef251f0b975",
+    "archive_root": "alsa-ucm-conf-asahi-efcf20d5e72af5d7f65b422483c5aef251f0b975",
+    "sha256": "4006abc1560fbcabcaf6182098a41f371c379439794d65f02215135d591dae2b"
   },
   "aurora-audio": {
     "repository": "https://github.com/aurora-silicon/asahi-audio",
-    "commit": "ca824f8db4d5a79a8221c054649f52a5b37af94d",
+    "commit": "a7e71f78d45f919e3e75f720f13320fa1989ff62",
     "version": "4.1",
-    "source_url": "https://codeload.github.com/aurora-silicon/asahi-audio/tar.gz/ca824f8db4d5a79a8221c054649f52a5b37af94d",
-    "archive_root": "asahi-audio-ca824f8db4d5a79a8221c054649f52a5b37af94d",
-    "sha256": "16643ca24c5b9ae3553b79ee84b0204ec0a5d25897c422a5a8195c23e7388cda"
+    "source_url": "https://codeload.github.com/aurora-silicon/asahi-audio/tar.gz/a7e71f78d45f919e3e75f720f13320fa1989ff62",
+    "archive_root": "asahi-audio-a7e71f78d45f919e3e75f720f13320fa1989ff62",
+    "sha256": "34367135f73e873f0277a8322d0d05b7b7d3db7a054960997dbb829cec606485"
   },
   "aurora-bless": {
     "repository": "https://github.com/aurora-silicon/aurora-bless",
@@ -537,19 +537,19 @@
   },
   "aurora-speaker-upgrade": {
     "repository": "https://github.com/aurora-silicon/speakerguardd",
-    "commit": "c0b70bf32ae4048edf37e4a9098fa7976657ac7b",
+    "commit": "5144ca722ba007bace65991f79718b6e03bae859",
     "version": "0.1",
-    "source_url": "https://codeload.github.com/aurora-silicon/speakerguardd/tar.gz/c0b70bf32ae4048edf37e4a9098fa7976657ac7b",
-    "archive_root": "speakerguardd-c0b70bf32ae4048edf37e4a9098fa7976657ac7b",
-    "sha256": "e91110573bfb8b601202860c318e2c8110b5269952dfa0a88a063736a25a5ff0"
+    "source_url": "https://codeload.github.com/aurora-silicon/speakerguardd/tar.gz/5144ca722ba007bace65991f79718b6e03bae859",
+    "archive_root": "speakerguardd-5144ca722ba007bace65991f79718b6e03bae859",
+    "sha256": "fa4fb616c3d9bfeb6709f07d8812a213f408db12f2ec3381ae8024f25cdac87e"
   },
   "speakerguardd-v2": {
     "repository": "https://github.com/aurora-silicon/speakerguardd",
-    "commit": "c0b70bf32ae4048edf37e4a9098fa7976657ac7b",
+    "commit": "5144ca722ba007bace65991f79718b6e03bae859",
     "version": "1.0.0-alpha.2",
-    "source_url": "https://codeload.github.com/aurora-silicon/speakerguardd/tar.gz/c0b70bf32ae4048edf37e4a9098fa7976657ac7b",
-    "archive_root": "speakerguardd-c0b70bf32ae4048edf37e4a9098fa7976657ac7b",
-    "sha256": "e91110573bfb8b601202860c318e2c8110b5269952dfa0a88a063736a25a5ff0"
+    "source_url": "https://codeload.github.com/aurora-silicon/speakerguardd/tar.gz/5144ca722ba007bace65991f79718b6e03bae859",
+    "archive_root": "speakerguardd-5144ca722ba007bace65991f79718b6e03bae859",
+    "sha256": "fa4fb616c3d9bfeb6709f07d8812a213f408db12f2ec3381ae8024f25cdac87e"
   },
   "aurora-sep-luks": {
     "repository": "https://github.com/aurora-silicon/aurora-sep-userspace",

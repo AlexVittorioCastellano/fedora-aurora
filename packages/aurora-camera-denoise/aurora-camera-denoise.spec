@@ -1,7 +1,7 @@
 %global commit fb366c1c3135e4a45cf52a754251ce61993c6357
 Name: aurora-camera-denoise
 Version: 0.1.0
-Release: 10%{?dist}
+Release: 12%{?dist}
 Summary: Noise filter for the built-in camera on Apple silicon
 License: MIT
 URL: https://github.com/aurora-silicon/camera-denoise
@@ -61,6 +61,13 @@ install -Dm644 %{SOURCE1} %{buildroot}%{_userpresetdir}/80-aurora-camera-denoise
 %{_userpresetdir}/80-aurora-camera-denoise.preset
 
 %changelog
+* Thu Dec 03 2026 Ryan Murray <ryan@aurorasilicon.org> - 0.1.0-12
+- Restore the previous camera-denoise source to preserve portal camera access.
+
+* Thu Dec 03 2026 Ryan Murray <ryan@aurorasilicon.org> - 0.1.0-11
+- Update to camera-denoise 83a86919 (camera-denoise#23: ship WirePlumber rules
+  to hide raw V4L2 camera while filtered and strip " (V4L2)" suffix).
+
 * Wed Nov 25 2026 Ryan Murray <ryan@aurorasilicon.org> - 0.1.0-10
 - Refresh to camera-denoise fb366c1c.
 
