@@ -14,7 +14,7 @@
 
 Name:           gnome-settings-daemon
 Version:        50.1
-Release:        1%{?dist}.aurora2
+Release:        1%{?dist}.aurora3
 Summary:        The daemon sharing settings from GNOME to GTK+/KDE applications
 
 License:        GPL-2.0-or-later AND LGPL-2.1-or-later
@@ -25,6 +25,7 @@ Source0:        https://download.gnome.org/sources/%{name}/%{major_version}/%{na
 Patch0:         0001-color-ambient-white-point.patch
 # Aurora: normalize ambient brightness baseline to neutral 50% (fixes reboot ratchet & 0% floor)
 Patch1:         0002-power-Normalize-ambient-brightness-to-neutral-50-percent.patch
+Patch2:         0003-power-Use-logarithmic-lux-curve-for-ambient-brightness.patch
 
 # gsetting overrides for RHEL in general
 Source1:    	org.gnome.settings-daemon.plugins.housekeeping.gschema.override
@@ -209,6 +210,11 @@ cp %{SOURCE1} %{SOURCE100} $RPM_BUILD_ROOT%{_datadir}/glib-2.0/schemas
 %endif
 
 %changelog
+* Wed Dec 02 2026 Ryan Murray <ryan@aurorasilicon.org> - 50.1-1.aurora3
+- Map lux ambient-light readings through a perceptual logarithmic curve in
+  gsd-power (0/10/100/500/2000 lux -> 27/41/65/84/100%) centered at 50%
+  neutral bias, including 0 lux dark-room dimming.
+
 * Wed Nov 25 2026 Ryan Murray <ryan@aurorasilicon.org> - 50.1-1.aurora2
 - Normalize power plugin ambient brightness baseline to neutral 50% (factor
   2.0) and reset the accumulator on re-normalization so constant room light
