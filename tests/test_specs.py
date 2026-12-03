@@ -260,6 +260,20 @@ class SpecTests(unittest.TestCase):
         self.assertIn('%{buildroot}%{_prefix}/lib/systemd/system.conf.d/90-aurora-reboot-watchdog.conf', install)
         core_files = text.split('%files core', 1)[1].split('%files selinux', 1)[0]
         self.assertIn('%{_prefix}/lib/systemd/system.conf.d/90-aurora-reboot-watchdog.conf\n', core_files)
+
+    def test_oomd_protects_compositor_from_app_slice_memory_hogs(self):
+        d = ROOT / 'packages' / 'aurora-platform'
+        conf = (d / '50-aurora-oomd.conf').read_text()
+        self.assertIn('[Slice]', conf.splitlines())
+        self.assertIn('MemoryHigh=80%', conf.splitlines())
+        self.assertIn('ManagedOOMMemoryPressure=kill', conf.splitlines())
+        text = (d / 'aurora-platform.spec').read_text()
+        self.assertRegex(text, r'(?m)^Source\d+: 50-aurora-oomd\.conf$')
+        install = text.split('%install', 1)[1].split('%posttrans core', 1)[0]
+        self.assertIn('%{buildroot}%{_prefix}/lib/systemd/user/app.slice.d/50-aurora-oomd.conf', install)
+        core_files = text.split('%files core', 1)[1].split('%files selinux', 1)[0]
+        self.assertIn('%{_prefix}/lib/systemd/user/app.slice.d/50-aurora-oomd.conf\n', core_files)
+
     def test_initramfs_carries_the_usb4_router_with_the_type_c_controllers(self):
         # dracut-asahi brings tps6598x and sn201202x; their router must come too.
         d = ROOT / 'packages' / 'aurora-platform'

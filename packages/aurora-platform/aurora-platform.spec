@@ -3,7 +3,7 @@
 
 Name: aurora-platform
 Version: 44
-Release: 57%{?dist}
+Release: 58%{?dist}
 Summary: Aurora Apple Silicon hardware stack
 License: MIT
 URL: https://github.com/aurora-silicon/fedora-aurora
@@ -61,6 +61,7 @@ Source133: force-click-preview-metadata.json
 Source134: org.gnome.shell.extensions.force-click-preview.gschema.xml
 Source135: 60_aurora-force-click.gschema.override
 Source136: 60-aurora-gpu-switcheroo.hwdb
+Source137: 50-aurora-oomd.conf
 
 %description
 Aurora Apple Silicon hardware stack.
@@ -212,6 +213,7 @@ install -Dm644 %{SOURCE127} %{buildroot}%{_unitdir}/aurora-power-defaults.servic
 install -d %{buildroot}%{_unitdir}/sysinit.target.wants
 ln -s ../aurora-power-defaults.service %{buildroot}%{_unitdir}/sysinit.target.wants/aurora-power-defaults.service
 install -Dm644 %{SOURCE118} %{buildroot}%{_prefix}/lib/systemd/system.conf.d/90-aurora-reboot-watchdog.conf
+install -Dm644 %{SOURCE137} %{buildroot}%{_prefix}/lib/systemd/user/app.slice.d/50-aurora-oomd.conf
 install -Dm644 %{SOURCE121} %{buildroot}%{_prefix}/lib/kdump/dracut.conf.d/99-zz-aurora.conf
 install -Dm644 %{SOURCE122} %{buildroot}%{_unitdir}/kdump.service.d/50-aurora-kdump.conf
 install -Dm755 %{SOURCE123} %{buildroot}%{_libexecdir}/aurora/aurora-kdump-setup
@@ -304,6 +306,7 @@ fi
 %{_udevhwdbdir}/60-aurora-dmi-vendor.hwdb
 %{_udevhwdbdir}/60-aurora-gpu-switcheroo.hwdb
 %{_prefix}/lib/systemd/system.conf.d/90-aurora-reboot-watchdog.conf
+%{_prefix}/lib/systemd/user/app.slice.d/50-aurora-oomd.conf
 %{_prefix}/lib/dracut/modules.d/91aurora-usb4/
 %{_prefix}/lib/dracut/modules.d/91aurora-early-kms/
 %{_prefix}/lib/dracut/dracut.conf.d/90-aurora-ane.conf
@@ -328,6 +331,11 @@ fi
 %files -n aurora-extra-hardware-firmware
 
 %changelog
+* Thu Dec 03 2026 Ryan Murray <ryan@aurorasilicon.org> - 44-58
+- Add user app.slice.d/50-aurora-oomd.conf (MemoryHigh=80%,
+  ManagedOOMMemoryPressure=kill) so systemd-oomd kills GPU/RAM hogs in
+  app.slice before they starve the compositor in session.slice.
+
 * Sun Nov 29 2026 Ryan Murray <ryan@aurorasilicon.org> - 44-57
 - speakerguardd v2 is the only speaker protection: stop requiring
   speakersafetyd and speakerguardd 0.1, and require aurora-audio 4.1-18,
