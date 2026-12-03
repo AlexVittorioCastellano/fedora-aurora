@@ -62,6 +62,9 @@ Source134: org.gnome.shell.extensions.force-click-preview.gschema.xml
 Source135: 60_aurora-force-click.gschema.override
 Source136: 60-aurora-gpu-switcheroo.hwdb
 Source137: 50-aurora-oomd.conf
+Source138: 50-aurora-user-slice-protect.conf
+Source139: 50-aurora-session-protect-user-service.conf
+Source140: 50-aurora-session-protect.conf
 
 %description
 Aurora Apple Silicon hardware stack.
@@ -214,6 +217,10 @@ install -d %{buildroot}%{_unitdir}/sysinit.target.wants
 ln -s ../aurora-power-defaults.service %{buildroot}%{_unitdir}/sysinit.target.wants/aurora-power-defaults.service
 install -Dm644 %{SOURCE118} %{buildroot}%{_prefix}/lib/systemd/system.conf.d/90-aurora-reboot-watchdog.conf
 install -Dm644 %{SOURCE137} %{buildroot}%{_prefix}/lib/systemd/user/app.slice.d/50-aurora-oomd.conf
+install -Dm644 %{SOURCE138} %{buildroot}%{_unitdir}/user.slice.d/50-aurora-session-protect.conf
+install -Dm644 %{SOURCE138} %{buildroot}%{_unitdir}/user-.slice.d/50-aurora-session-protect.conf
+install -Dm644 %{SOURCE139} %{buildroot}%{_unitdir}/user@.service.d/50-aurora-session-protect.conf
+install -Dm644 %{SOURCE140} %{buildroot}%{_prefix}/lib/systemd/user/session.slice.d/50-aurora-session-protect.conf
 install -Dm644 %{SOURCE121} %{buildroot}%{_prefix}/lib/kdump/dracut.conf.d/99-zz-aurora.conf
 install -Dm644 %{SOURCE122} %{buildroot}%{_unitdir}/kdump.service.d/50-aurora-kdump.conf
 install -Dm755 %{SOURCE123} %{buildroot}%{_libexecdir}/aurora/aurora-kdump-setup
@@ -307,6 +314,10 @@ fi
 %{_udevhwdbdir}/60-aurora-gpu-switcheroo.hwdb
 %{_prefix}/lib/systemd/system.conf.d/90-aurora-reboot-watchdog.conf
 %{_prefix}/lib/systemd/user/app.slice.d/50-aurora-oomd.conf
+%{_unitdir}/user.slice.d/50-aurora-session-protect.conf
+%{_unitdir}/user-.slice.d/50-aurora-session-protect.conf
+%{_unitdir}/user@.service.d/50-aurora-session-protect.conf
+%{_prefix}/lib/systemd/user/session.slice.d/50-aurora-session-protect.conf
 %{_prefix}/lib/dracut/modules.d/91aurora-usb4/
 %{_prefix}/lib/dracut/modules.d/91aurora-early-kms/
 %{_prefix}/lib/dracut/dracut.conf.d/90-aurora-ane.conf
@@ -332,9 +343,14 @@ fi
 
 %changelog
 * Thu Dec 03 2026 Ryan Murray <ryan@aurorasilicon.org> - 44-58
-- Add user app.slice.d/50-aurora-oomd.conf (MemoryHigh=80%,
-  ManagedOOMMemoryPressure=kill) so systemd-oomd kills GPU/RAM hogs in
-  app.slice before they starve the compositor in session.slice.
+- Add user app.slice.d/50-aurora-oomd.conf (ManagedOOMMemoryPressure=kill,
+  ManagedOOMSwap=kill, without MemoryHigh=) and session.slice MemoryMin=256M
+  / MemoryLow=512M protection propagated from user.slice through
+  user-.slice and user@.service so systemd-oomd kills memory hogs in
+  app.slice without throttling normal apps or starving the compositor.
+- SELinux (aurora-platform-selinux): allow systemd_oomd_t capability
+  dac_override and cgroup_t:file write so systemd-oomd can write
+  user.oomd_ooms and cgroup.kill on user.slice cgroups on Fedora 44/45.
 
 * Sun Nov 29 2026 Ryan Murray <ryan@aurorasilicon.org> - 44-57
 - speakerguardd v2 is the only speaker protection: stop requiring
