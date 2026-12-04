@@ -58,6 +58,7 @@ def plan_fixture(resolver, fedora=44):
                  for f in (44, 45) for i, n in enumerate(names, start=f)}
     with patch.object(resolver, 'packages', return_value=names), \
          patch.object(resolver, 'eligible_packages', return_value=set(names)), \
+         patch.object(resolver, 'changed_snapshot_recipes', return_value=set()), \
          patch.object(resolver.lib, 'git', return_value='1' * 40):
         args = {} if fedora == 44 else {'fedora': fedora}
         plan = resolver.resolve(ROOT, 'aurora-silicon/fedora-aurora', [{'id': 123, 'head_sha': '2' * 40}],
@@ -76,6 +77,10 @@ def manifest_fixture(signer, fedora=44):
         def check_output(command, **kwargs):
             if command[0] == 'rpm':
                 return f'1.fc{fedora}'
+            if command[0] == 'rpmkeys' and '--list' in command:
+                return f'{fingerprint.lower()} Aurora fixture public key\n'
+            if command[0] == 'rpmkeys' and '--checksig' in command:
+                return f'    Header OpenPGP V4 EdDSA/SHA512 signature, key fingerprint: {fingerprint.lower()}: OK\n'
             return 'fpr:::::::::' + fingerprint + ':\n'
 
         def run(*command, **kwargs):
@@ -164,8 +169,12 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(new['mutter']['version'], '51.1')
         for name in fedoralib.package_names(ROOT):
             spec = fedoralib.recipe_files(ROOT, name, 45)[name + '.spec']
+            record = new.get(name)
+            archives = dict(record.get('extra_sources', {})) if record else {}
+            if record:
+                archives[name] = record
             fetched = {record.get('archive_file', f"{key}-{record['commit']}.tar.gz")
-                       for key, record in new.get(name, {}).get('extra_sources', {}).items()}
+                       for key, record in archives.items()}
             files = fedoralib.recipe_files(ROOT, name, 45)
             if 'distgit.json' in files:
                 fetched |= set(json.loads(files['distgit.json'].read_text()).get('fetch', {}))
@@ -197,6 +206,18 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(old['check-firmware.py'].read_bytes(), new['check-firmware.py'].read_bytes())
         self.assertIn('python3 %{SOURCE1} build', new['avd-fw.spec'].read_text())
 
+    def test_platform_core_installs_both_avd_packages_without_the_kernel(self):
+        for fedora in (44, 45):
+            with self.subTest(fedora=fedora):
+                files = fedoralib.recipe_files(ROOT, 'aurora-platform', fedora)
+                spec = files['aurora-platform.spec'].read_text()
+                core = spec.split('\n%package core\n', 1)[1].split('\n%description core\n', 1)[0]
+                requires = {name for value in re.findall(r'(?m)^Requires:\s+(.*)$', for_fedora(core, fedora))
+                            for name in value.split()}
+                self.assertIn('avd-fw', requires)
+                self.assertIn('libva-v4l2-request-avd', requires)
+                self.assertNotIn('kernel-aurora', requires)
+
     def test_kernel_requires_the_avd_firmware_that_fits_the_t8122_sram_window(self):
         # linux#2586 maps the T8122 (M3) CM3 SRAM at +0x90000, which only the
         # 64 KiB v4 image of avd-fw ea8ae7c8 fits; the older 0x12000-byte image
@@ -222,7 +243,7 @@ class ReleaseTests(unittest.TestCase):
         site = module('channel-site')
         state = updatelib.empty_channels('aurora-silicon/fedora-aurora')
         for key, tag in [('testing', 'testing-old.1'), ('stable', 'testing-old.1'), ('45/testing', 'testing-f45-old.1'),
-                         ('edge', 'edge-20261121.1')]:
+                         ('edge', 'edge-20261121.1'), ('45/edge', 'edge-f45-20261121.1')]:
             state = updatelib.record_channel(state, key, {'tag': tag})
         for fedora in (44, 45):
             with self.subTest(fedora=fedora), tempfile.TemporaryDirectory() as temporary:

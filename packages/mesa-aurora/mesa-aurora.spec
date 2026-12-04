@@ -1,24 +1,33 @@
-%global commit d4ad4a4dce6d1d23ecd897d6d73fadf9ab618614
+%global commit d1c183b2c39e8be2a5ffd3b99c350c241b793725
 %global mesa_libclc_version 22.1.8.3
 %global debug_package %{nil}
 Name: mesa-aurora
 Version: 26.3.0
-Release: 32%{?dist}.aurora
-Summary: Aurora Asahi OpenGL and Vulkan drivers
+Release: 39%{?dist}.aurora
+Summary: Aurora OpenGL, Vulkan and VA-API drivers for Apple Silicon and PCIe eGPUs
 License: MIT
 URL: https://github.com/aurora-silicon/mesa
 Source0: mesa-aurora-%{commit}.tar.gz
-Source1: mesa-libclc-%{mesa_libclc_version}-spirv-mesa3d-.spv
-Source2: mesa-libclc-%{mesa_libclc_version}-spirv64-mesa3d-.spv
-Source3: mesa-libclc-%{mesa_libclc_version}.pc.in
-Source4: mesa-libclc-%{mesa_libclc_version}.LICENSE.TXT
+Source1: syn-2.0.87.tar.gz
+Source2: quote-1.0.35.tar.gz
+Source3: proc-macro2-1.0.86.tar.gz
+Source4: unicode-ident-1.0.12.tar.gz
+Source5: paste-1.0.14.tar.gz
+Source6: rustc-hash-2.1.1.tar.gz
+Source7: mesa-libclc-%{mesa_libclc_version}-spirv-mesa3d-.spv
+Source8: mesa-libclc-%{mesa_libclc_version}-spirv64-mesa3d-.spv
+Source9: mesa-libclc-%{mesa_libclc_version}.pc.in
+Source10: mesa-libclc-%{mesa_libclc_version}.LICENSE.TXT
+Patch0: 0001-radv-amdgpu-pad-page-cpu-page-size.patch
+Patch1: 0002-compiler-rust-bindings-no-lto.patch
+Patch2: 0003-intel-lto-test-fixes.patch
 ExclusiveArch: aarch64
 BuildRequires: gcc gcc-c++ clang clang-devel systemd-devel llvm-devel lld rust cargo bindgen-cli cbindgen
 BuildRequires: meson ninja-build python3-mako python3-pyyaml python3-packaging
 BuildRequires: bison flex binutils elfutils-libelf-devel opencl-headers
 BuildRequires: pkgconf-pkg-config
 BuildRequires: spirv-llvm-translator-devel spirv-tools-devel glslang-devel
-BuildRequires: libdrm-devel expat-devel libglvnd-devel libX11-devel libxcb-devel
+BuildRequires: libdrm-devel libva-devel expat-devel libglvnd-devel libX11-devel libxcb-devel
 BuildRequires: libXext-devel libXfixes-devel libXrandr-devel libxshmfence-devel libXxf86vm-devel
 BuildRequires: wayland-devel wayland-protocols-devel vulkan-headers vulkan-loader-devel
 BuildRequires: libdisplay-info-devel lm_sensors-devel zlib-ng-compat-devel libzstd-devel xcb-util-keysyms-devel
@@ -63,10 +72,10 @@ Requires: mesa-aurora-filesystem%{?_isa} = %{version}-%{release}
 Requires: libglvnd-egl libglvnd-glx
 
 %description -n mesa-aurora-dri-drivers
-Aurora Asahi, Zink and software OpenGL drivers, plus EGL and GBM integration.
+Aurora Asahi, PCIe eGPU (AMD, Intel, NVIDIA), Zink and software OpenGL drivers, plus EGL and GBM integration.
 
 %package -n mesa-aurora-vulkan-drivers
-Summary: Aurora Honeykrisp Vulkan driver
+Summary: Aurora Borealis and PCIe eGPU Vulkan drivers
 Provides: mesa-vulkan-drivers = %{version}-%{release}
 Provides: mesa-vulkan-drivers%{?_isa} = %{version}-%{release}
 Obsoletes: mesa-vulkan-drivers < %{version}-%{release}
@@ -74,11 +83,22 @@ Requires: mesa-aurora-filesystem%{?_isa} = %{version}-%{release}
 Requires: vulkan-loader
 
 %description -n mesa-aurora-vulkan-drivers
-Native Honeykrisp Vulkan driver for Aurora Apple Silicon kernels.
+Native Borealis and PCIe eGPU (RADV, ANV, Hasvk, NVK) Vulkan drivers for Aurora kernels.
 
 # The replaced mesa-vulkan-drivers also shipped lavapipe, and applications
 # link it directly (libvulkan_lvp.so). It needs LLVM, so it is split out to
 # keep the native Vulkan driver free of the compiler runtime.
+%package -n mesa-aurora-va-drivers
+Summary: Aurora Mesa VA-API video acceleration drivers
+Provides: mesa-va-drivers = %{version}-%{release}
+Provides: mesa-va-drivers%{?_isa} = %{version}-%{release}
+Obsoletes: mesa-va-drivers < %{version}-%{release}
+Requires: mesa-aurora-filesystem%{?_isa} = %{version}-%{release}
+Requires: mesa-aurora-dri-drivers%{?_isa} = %{version}-%{release}
+
+%description -n mesa-aurora-va-drivers
+Gallium VA-API drivers (radeonsi, r600, nouveau) built from the same Mesa source.
+
 %package -n mesa-aurora-vulkan-lavapipe
 Summary: Aurora Mesa lavapipe software Vulkan driver
 Requires: vulkan-loader
@@ -134,29 +154,35 @@ Linker interface for the matching Aurora Rusticl OpenCL library.
 
 %prep
 %autosetup -n mesa-%{commit} -p1
+mkdir -p subprojects/packagecache
+cp %{SOURCE1} %{SOURCE2} %{SOURCE3} %{SOURCE4} %{SOURCE5} %{SOURCE6} subprojects/packagecache/
 
 # Use the release inputs selected by Mesa CI for this OpenCL compiler.
-install -Dm644 "%{SOURCE1}" mesa-libclc/spirv-mesa3d-.spv
-install -Dm644 "%{SOURCE2}" mesa-libclc/spirv64-mesa3d-.spv
-sed "s|^libexecdir=.*|libexecdir=$PWD/mesa-libclc|" "%{SOURCE3}" > mesa-libclc/mesa-libclc.pc
-install -pm644 "%{SOURCE4}" LICENSE.mesa-libclc
+install -Dm644 "%{SOURCE7}" mesa-libclc/spirv-mesa3d-.spv
+install -Dm644 "%{SOURCE8}" mesa-libclc/spirv64-mesa3d-.spv
+sed "s|^libexecdir=.*|libexecdir=$PWD/mesa-libclc|" "%{SOURCE9}" > mesa-libclc/mesa-libclc.pc
+install -pm644 "%{SOURCE10}" LICENSE.mesa-libclc
 
 %build
 # Release archives have no .git directory; stamp both Meson builds explicitly.
 export MESA_GIT_SHA1_OVERRIDE=%{commit}
 options=(--prefix=/usr --libdir=lib64 --libexecdir=libexec --buildtype=release --wrap-mode=nodownload
-  -Dplatforms=x11,wayland -Dgallium-drivers=asahi,zink,softpipe -Dvulkan-drivers=asahi
+  -Dplatforms=x11,wayland -Dgallium-drivers=asahi,radeonsi,r600,r300,iris,crocus,nouveau,zink,softpipe -Dvulkan-drivers=asahi,amd,intel,intel_hasvk,nouveau
+  -Damd-use-llvm=false -Dgallium-va=enabled
   -Degl=enabled -Dgbm=enabled -Dglx=dri -Dgles1=enabled -Dgles2=enabled
   -Dglvnd=enabled -Dvideo-codecs=all -Dvulkan-layers=
   -Dexpat=enabled -Dzstd=enabled -Dlmsensors=enabled -Dlibunwind=disabled -Dvalgrind=disabled)
-meson setup tools "${options[@]/#-Dvulkan-drivers=asahi/-Dvulkan-drivers=asahi,swrast}" \
+tools_options=("${options[@]/#-Dvulkan-drivers=*/-Dvulkan-drivers=asahi,swrast}")
+tools_options=("${tools_options[@]/#-Dgallium-drivers=*/-Dgallium-drivers=asahi,zink,softpipe}")
+tools_options=("${tools_options[@]/#-Dgallium-va=*/-Dgallium-va=disabled}")
+meson setup tools "${tools_options[@]}" \
   --pkg-config-path="$PWD/mesa-libclc" -Dstatic-libclc=all \
-  -Dllvm=enabled -Dgallium-rusticl=true -Dbuild-tests=false
+  -Dllvm=enabled -Ddraw-use-llvm=true -Dgallium-rusticl=true -Dbuild-tests=false
 ninja -C tools %{?_smp_mflags} src/compiler/clc/mesa_clc src/compiler/spirv/vtn_bindgen2 src/asahi/clc/asahi_clc src/gallium/targets/rusticl/libRusticlOpenCL.so.1.0.0 \
   src/gallium/targets/lavapipe/libvulkan_lvp.so src/gallium/targets/lavapipe/lvp_icd.aarch64.json
 printf "[binaries]\nmesa_clc = '%s'\nvtn_bindgen2 = '%s'\nasahi_clc = '%s'\n" \
   "$PWD/tools/src/compiler/clc/mesa_clc" "$PWD/tools/src/compiler/spirv/vtn_bindgen2" "$PWD/tools/src/asahi/clc/asahi_clc" > tools.ini
-meson setup build "${options[@]}" --native-file tools.ini -Dgallium-rusticl=false -Dllvm=disabled -Dspirv-tools=disabled -Dmesa-clc=system -Dprecomp-compiler=system -Dbuild-tests=true
+meson setup build "${options[@]}" --native-file tools.ini -Dgallium-rusticl=false -Dllvm=disabled -Ddraw-use-llvm=false -Dspirv-tools=disabled -Dmesa-clc=system -Dprecomp-compiler=system -Dbuild-tests=true
 ninja -C build %{?_smp_mflags}
 
 %check
@@ -185,14 +211,20 @@ while IFS= read -r binary; do
   fi
 done < <(find %{buildroot} -type f -name '*.so*')
 find %{buildroot} -type f -o -type l | sed 's@%{buildroot}@@' > all.files
-grep -E 'libvulkan_asahi\.so|vulkan/icd.d/.*asahi.*json' all.files > vulkan.files
+grep -E 'libvulkan_(asahi|radeon|intel|intel_hasvk|nouveau)\.so|vulkan/icd\.d/.*(asahi|radeon|intel|intel_hasvk|nouveau).*\.json' all.files > vulkan.files
+grep -E '/dri/.*_drv_video\.so$' all.files > va.files
 grep -E '^/usr/include/|/pkgconfig/|^/usr/lib64/libgbm\.so$' all.files > devel.files
-grep -vE 'libvulkan_asahi\.so|vulkan/icd.d/.*asahi.*json|libvulkan_lvp\.so|vulkan/icd.d/lvp_icd|libRusticlOpenCL|/OpenCL/vendors/' all.files | grep -vxF -f devel.files > dri.files
+grep -vE 'libvulkan_(asahi|radeon|intel|intel_hasvk|nouveau|lvp)\.so|vulkan/icd\.d/.*(asahi|radeon|intel|intel_hasvk|nouveau|lvp).*\.json|/dri/.*_drv_video\.so$|libRusticlOpenCL|/OpenCL/vendors/' all.files | grep -vxF -f devel.files > dri.files
+for icd in asahi radeon intel intel_hasvk nouveau; do
+  grep -Eq "libvulkan_${icd}\.so$" vulkan.files || { echo "Missing Vulkan driver libvulkan_${icd}.so" >&2; exit 1; }
+done
+grep -Eq '/dri/radeonsi_drv_video\.so$' va.files || { echo "Missing VA-API driver radeonsi_drv_video.so" >&2; exit 1; }
 # Check the installed driverInfo, not just the build environment variable.
 strings %{buildroot}%{_libdir}/libvulkan_asahi.so | grep -F "Mesa " | grep -F "(git-$(echo %{commit} | cut -c1-10)), Borealis"
 
 %files -n mesa-aurora-dri-drivers -f dri.files
 %files -n mesa-aurora-vulkan-drivers -f vulkan.files
+%files -n mesa-aurora-va-drivers -f va.files
 %files -n mesa-aurora-filesystem
 %dir %{_libdir}/dri
 %dir %{_datadir}/drirc.d
@@ -209,8 +241,40 @@ strings %{buildroot}%{_libdir}/libvulkan_asahi.so | grep -F "Mesa " | grep -F "(
 %{_libdir}/libRusticlOpenCL.so
 
 %changelog
-* Mon Nov 23 2026 Ryan Murray <ryan@aurorasilicon.org> - 26.3.0-32
+* Fri Dec 04 2026 Ryan Murray <ryan@aurorasilicon.org> - 26.3.0-39
 - Build Rusticl with the patched Mesa libclc release to fix OpenCL program linking.
+
+* Wed Dec 02 2026 Aurora Silicon <hey@djdev.me> - 26.3.0-38
+- Pin aurora-silicon/mesa aurora-wip at d1c183b2.
+
+* Tue Dec 01 2026 Aurora Silicon <hey@djdev.me> - 26.3.0-37
+- Track aurora-silicon/mesa aurora-wip at 8a40c21.
+- Upstream head: Revert the shader-upload size reduction (mesa#1464).
+
+* Tue Dec 01 2026 Aurora Silicon <hey@djdev.me> - 26.3.0-36
+- Track aurora-silicon/mesa aurora-wip at 2f9ebad.
+- Include the padded-RGB copy fix from mesa#1451.
+
+* Tue Dec 01 2026 Aurora Silicon <hey@djdev.me> - 26.3.0-35
+- Track aurora-silicon/mesa aurora-wip at 0f7256e.
+- Upstream head: Merge pull request #1430 from aurora-silicon/feat/agx-cmat-k-relabel
+- Includes mesa#1121: a depth load after a clear-only render pass waits for the clear.
+
+* Sat Nov 28 2026 Ryan Murray <ryan@aurorasilicon.org> - 26.3.0-34
+- Enable PCIe eGPU Gallium (radeonsi, r600, r300, iris, crocus, nouveau), Vulkan (RADV, ANV, Hasvk, NVK) and VA-API drivers alongside Asahi/Borealis, LLVM-free via ACO.
+- Carry the 16 KiB CPU-page-size RADV VM pad-page fix (radv_amdgpu_bo.c).
+- Add mesa-aurora-va-drivers subpackage providing/obsoleting mesa-va-drivers.
+
+* Thu Nov 26 2026 DjDeveloperr <hey@djdev.me> - 26.3.0-33
+- Mount the FEX guest graphics provider (mesa-aurora-fex-guest) ro,nosuid,nodev.
+
+* Thu Nov 26 2026 Aurora Silicon <hey@djdev.me> - 26.3.0-32
+- Track aurora-silicon/mesa aurora-wip at 36623c0.
+- Upstream head: Merge pull request #1115
+
+* Thu Nov 26 2026 Aurora Silicon <hey@djdev.me> - 26.3.0-31
+- Track aurora-silicon/mesa aurora-wip at 0539df0.
+- Upstream head: Merge pull request #1106
 
 * Sun Nov 15 2026 Diljit Singh <hey@djdev.me> - 26.3.0-30
 - Pin aurora-silicon/mesa cts/b11-rc30 d4ad4a4dce6 (3 first-parent commits since 3b511dc1592):

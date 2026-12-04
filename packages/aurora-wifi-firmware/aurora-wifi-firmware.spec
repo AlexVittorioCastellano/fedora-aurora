@@ -1,29 +1,30 @@
-%global commit afdd3215189cb5badb85d22bdb255df4a7b3a9fa
+%global commit 8b33067731a5c16bd3958791e637f95e1edee522
 %global shortcommit %{lua:print(string.sub(rpm.expand("%{commit}"), 1, 12))}
-%global snapdate 20261113
+%global snapdate 20261201
 
 Name: aurora-wifi-firmware
-Version: 0.2
-Release: 1.%{snapdate}git%{shortcommit}%{?dist}
-Summary: Keep the Wi-Fi and Bluetooth firmware on the installed macOS's
+Version: 0.3
+Release: 5.%{snapdate}git%{shortcommit}%{?dist}
+Summary: Keep the Wi-Fi and Bluetooth firmware on the stub firmware's restore image
 License: MIT
 URL: https://github.com/aurora-silicon/aurora-installer/tree/main/tools/wifi-firmware
 Source0: aurora-wifi-firmware-%{commit}.tar.gz
 Source1: 80-aurora-wifi-firmware.preset
 BuildArch: noarch
 BuildRequires: make systemd-rpm-macros python3
-Requires: python3 lzfse-libs util-linux systemd
+Requires: python3 python3-cryptography lzfse-libs util-linux systemd
 %{?systemd_requires}
 
 %description
-macOS runs the Wi-Fi firmware its own system volume ships, so a macOS update
-brings new Wi-Fi firmware. aurora-wifi-firmware reads the installed macOS's
-Wi-Fi firmware from Linux (read only, from the System volume, which is not
-encrypted), converts it with the installer's converter and, when it differs
+Radio firmware is per-model, per-version data, so it comes from one source:
+Apple's restore image (IPSW) of the macOS version this Mac's stub firmware
+runs, for its board, read by HTTP ranges and authenticated (AEA) or checked
+against its BuildManifest. aurora-wifi-firmware converts that image's Wi-Fi
+and Bluetooth firmware with the installer's converters and, when it differs
 from the ESP's, puts it on the ESP for the next boot with a backup. The boot
-after a change checks that brcmfmac came up with it and puts the previous
-files back if not. The service runs at every boot. Apple's firmware stays on
-the Mac; this package carries none.
+after a change checks that the drivers came up with it and puts the previous
+files back if not. A boot with nothing changed needs no network. Apple's
+firmware stays on the Mac; this package carries none.
 
 %prep
 %autosetup -n aurora-installer-%{commit}
@@ -35,6 +36,9 @@ python3 -I -m unittest discover -s tests -p 'test_wifi_firmware_*.py'
 
 %install
 %make_install -C tools/wifi-firmware PREFIX=%{_prefix} UNITDIR=%{_unitdir} PYTHON=%{python3}
+# The refresh tool uses the same ESP staging directory.
+sed -i 's|^exec |exec %{_bindir}/flock -x /run/lock/aurora-firmware.lock |' \
+    %{buildroot}%{_bindir}/aurora-wifi-firmware
 install -Dm644 %{SOURCE1} %{buildroot}%{_presetdir}/80-aurora-wifi-firmware.preset
 
 %post
@@ -55,6 +59,30 @@ install -Dm644 %{SOURCE1} %{buildroot}%{_presetdir}/80-aurora-wifi-firmware.pres
 %{_presetdir}/80-aurora-wifi-firmware.preset
 
 %changelog
+* Tue Dec 01 2026 Ryan Murray <ryan@aurorasilicon.org> - 0.3-5.20261201git8b33067731a5
+- Track aurora-installer main at 8b330677.
+
+* Mon Nov 30 2026 Ryan Murray <ryan@aurorasilicon.org> - 0.3-4.20261130git7c4e4d287501
+- Move to aurora-installer 7c4e4d287501 (aurora-installer#248: secure boot
+  vendorfw pin rebinding and interrupted-rebind recovery).
+
+* Sat Nov 28 2026 Ryan Murray <ryan@aurorasilicon.org> - 0.3-3.20261128gitb2383137c7f6
+- Refresh to aurora-installer b2383137: add the Apple N1 Wi-Fi and Bluetooth
+  firmware (apple/centauri/<board>-ftab.bin) from the stub's restore image on
+  Macs whose device tree has an N1 (aurora-installer#266).
+
+* Wed Nov 25 2026 Ryan Murray <ryan@aurorasilicon.org> - 0.3-2.20261125git4085a62eadbb
+- Refresh to aurora-installer 4085a62e.
+
+* Tue Nov 24 2026 Ryan Murray <81541646+RyanTheTide@users.noreply.github.com> - 0.3-1.20261124git873ce2e1f48c
+- Radio firmware comes only from Apple's restore image of the stub
+  firmware's macOS version for this board (aurora-installer#226), never
+  from an installed macOS. A boot with nothing changed needs no network;
+  the unit runs after network-online.target. Needs python3-cryptography.
+
+* Tue Nov 24 2026 Ryan Murray <ryan@aurorasilicon.org> - 0.2-2
+- Serialize the radio and firmware refresh tools.
+
 * Fri Nov 13 2026 Ryan Murray <81541646+RyanTheTide@users.noreply.github.com> - 0.2-1.20261113gitafdd3215189c
 - Bluetooth (Broadcom) and the MacBook Neo's MT7932 Wi-Fi and Bluetooth firmware follow the installed macOS too (aurora-installer#134).
 

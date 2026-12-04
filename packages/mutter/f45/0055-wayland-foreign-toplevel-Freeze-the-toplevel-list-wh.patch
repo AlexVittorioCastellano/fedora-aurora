@@ -19,7 +19,6 @@ brought up to date in one batch: parent resets, closes, the toplevels
 of the managers bound while locked, new and withdrawn toplevels, then
 the property changes.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  src/wayland/meta-wayland-foreign-toplevel.c | 211 ++++++++++++++++++--
  src/wayland/meta-wayland-foreign-toplevel.h |   5 +

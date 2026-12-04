@@ -39,7 +39,6 @@ xdg_toplevel is gone.
 
 The decoration is not drawn yet.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  data/org.gnome.mutter.wayland.gschema.xml.in  |  23 +
  src/meson.build                               |   2 +

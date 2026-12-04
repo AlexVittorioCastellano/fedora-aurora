@@ -16,14 +16,17 @@ policies in `/usr/share/dnf5/vendors.d/aurora*.conf`. `aurora-release` and `auro
 it, so a Fedora Asahi Remix system that takes Aurora's platform packages gets the repository and the
 policies together. An image built for another channel keeps its own baseurl in the config file.
 
-The feed publishes only `44/`. dnf resolves `$releasever` for the release it is installing, so
-`dnf system-upgrade download --releasever=45` asks for `45/` and stops with
-`Failed to download metadata ... for repository "aurora"` until that tree exists. Otherwise dnf would
-skip the repository, and with the `--allowerasing` it suggests, the upgrade removes `aurora-release` and
-replaces Aurora's packages with Fedora's where it can. A refresh also fails when the site cannot be
-reached, as with Fedora's own repositories. Upgrading before an Aurora tree exists takes an explicit
-`--disablerepo=aurora`. A new Fedora release needs `<release>/<channel>/aarch64` published (the
-producer scripts write `44/` today) and an `aurora-release` for it.
+The feed publishes signed Testing and Edge repositories for Fedora 44 and 45. The Fedora 45 endpoints are
+`https://aurorasilicon.org/fedora-aurora/45/testing/aarch64` and `https://aurorasilicon.org/fedora-aurora/45/edge/aarch64`; Stable remains Fedora 44 only.
+dnf resolves `$releasever` for the release it is installing, so
+`dnf system-upgrade download --releasever=45` selects that endpoint on the Testing channel.
+This feed's availability does not by itself qualify an installed-system release upgrade.
+For an unpublished release or channel, dnf stops with
+`Failed to download metadata ... for repository "aurora"` rather than skipping Aurora's packages.
+Skipping the repository with `--disablerepo=aurora`, especially with `--allowerasing`, can remove
+`aurora-release` and replace Aurora's packages with Fedora's where it can. A refresh also fails when
+the site cannot be reached, as with Fedora's own repositories. A new Fedora release needs
+`<release>/<channel>/aarch64` published and an `aurora-release` for it.
 
 Packages and the repository metadata are both signature-checked: `gpgcheck=1` in the repo file, and
 `repo_gpgcheck=1` with `auto_import_local_keys=1` in a dnf5 repository override,
@@ -43,7 +46,7 @@ policies, so their first `dnf upgrade` brings the policies (`aurora-release` and
 vendor and upgrade without a vendor change) and the second one makes the vendor switches. Later images
 switch in one go.
 
-A kernel update runs `kernel-install`: dracut builds the initramfs (with `dracut-asahi` and
+A kernel update runs `kernel-install`: dracut builds the initramfs (with `aurora-vendor-firmware` and
 `98aurora-peripherals`, which read this Mac's firmware from the ESP at boot), and grubby adds the boot
 entry. The `15-update-m1n1.install` plugin runs `update-m1n1` with the kernel version
 being added or removed. It prepares the versioned DTB directory and changes `/boot/dtb` only after
@@ -89,9 +92,76 @@ prevents replacement of the candidate. After a trial boot commits, the rest of t
 ordinary boot and package updates can stage the next candidate. Records written by 20261107-1 are named
 after the kernel version and still block the candidate whose hash they contain.
 
+### Only the Stage 2 that Stage 1 loads, and never an older aura
+
+Stage 1 loads the one ESP path in its own configuration, which Linux cannot read. Before it writes a
+trial, a `.next` file or a replacement, the updater checks that this boot shows Stage 1 loads the target
+(`m1n1/boot.bin`, or `m1n1/boot-ctxr.bin` on a Mach-O Mac). If it doesn't, the updater writes nothing to
+the ESP. When the live image's recorded DT ABI generation is still compatible with the new kernel (or the
+live image has no attempt record, as on a lab Stage 2), the kernel is still installed, and the updater
+says which file Stage 1 loads instead, for example
+`Stage 1 loads aura/stage2.bin, not m1n1/boot-ctxr.bin: not touching the boot chain`. When the live
+image's attempt record declares an older DT ABI generation than the new kernel requires, the updater
+refuses the update and keeps `/boot/dtb` unchanged.
+
+- Stage 1 from aura 1.0.0b12 on records the SHA-256 of the image it loaded in
+  `/chosen/aurora,boot-security` (`stage1`, `next-stage`). The target, without an `aura_sig` trailer,
+  must have that hash. With such a Stage 1 and no usable record, nothing is written.
+- Stage 1 from 1.0.0b4 to 1.0.0b11 leaves only the running Stage 2's version
+  (`/chosen/asahi,m1n1-stage2-version`). The target must exist and be built as that version.
+- Older Stage 1s keep the paths the installer enrolls.
+
+The candidate's aura (its `##aura_ver##` tag) must not be an older release than the running Stage 2:
+1.0.0b12 does not replace 1.0.0b13, and 1.0.0b13 does not replace 1.0.0b13.1. Builds of the same release
+have no known order and are not refused. To install an older aura on purpose, run
+`sudo update-aura --allow-downgrade` once. The Stage 1 check still applies.
+
+A trial that this updater armed and that never booted is withdrawn when it fails either check, so the
+next boot uses the configured Stage 2.
+
 `journalctl -u aurora-stage2-commit -u aurora-stage2-guard` shows the outcome. After a failed trial,
 inspect the retained candidate and receipt before making any manual recovery change. A new package
 transaction does not remove a fallback kernel or reset a recorded trial attempt.
+
+## Speaker protection on existing installs
+
+An ordinary `dnf upgrade` delivers amp nodes through the kernel's DTBs. The
+Stage 2 updater handles the ESP, and the next boot handles the trial. Neither
+step needs the installer or the startup-firmware upgrade tool. Systems with
+custom Stage 2 inputs need to verify which DTB actually boots.
+
+Fedora presets `aurora-speaker-upgrade.service` for the first boot with the
+updated packages. The service reads the Mac's identity and calibration,
+fetches that board's tuning from the pinned Apple restore image, and runs the
+v2 self-check on speakers with a qualifying record. If the network or speaker
+card is unavailable, the boot unit can try again on a later boot. The restore
+image data stays on the Mac.
+
+For an offline Stage 2 rehearsal, run `scripts/test-speaker-stage2-upgrade
+--help`. Supply the baseline and candidate `kernel-aurora-core` RPMs and the
+`aura`, U-Boot and `update-aura` RPMs. It checks the amp count in both device
+trees, the candidate bytes in Stage 2, and a simulated healthy commit. An
+unpublished DTB can be tested with `--candidate-dtb`. Omit that option to test
+what the kernel RPM actually contains.
+
+For the older-package enablement check, run `scripts/test-speaker-upgrade-preset`
+with the old and candidate `aurora-speaker-upgrade` RPMs in a disposable Fedora
+container. Enable the repositories that supply the candidate's matching
+dependencies inside the container. The fixture checks the real RPM transition
+and leaves the service unstarted.
+
+Use a disposable install on the target Mac to check the first migration.
+Record the boot ID, old package versions, boot entry and live Stage 2 hash.
+Run `dnf upgrade` and record the staged Stage 2 hash before rebooting normally.
+After the reboot, verify the boot ID changed, the new kernel is running,
+the staged hash is now live, the previous image matches the original hash,
+and the live device tree exposes the speaker DAI and amps.
+
+Use `journalctl -b -u aurora-speaker-upgrade -u speakerguardd-v2` to verify
+the automatic fetch from the pinned IPSW, a passing silent self-check, and
+`protection ready`. Check that `speakerguardd-v2.service` is active. The
+supervisor reports readiness while idle and grants the speaker lease during
+protected playback.
 
 ## DT ABI generations
 
@@ -185,7 +255,7 @@ checked.
 | `track-sources.yml` | every 30 min (`TRACK_SOURCES`), manual | Moves `aura`, `kernel-aurora`, `mesa-aurora` to their branch tips in one PR (spec `%global commit`, `Version`, `Release`, `%changelog`), dispatches `rpms.yml` and `checks.yml`, merges when green (`AUTO_MERGE_SOURCES`), mirrors archives to `source-cache` |
 | `rpms.yml` | push, PR, manual | Native RPM builds; attests every RPM |
 | `publish.yml` | after a main build and every 6 h (`AUTO_PUBLISH_TESTING`), manual | Newest qualifying build per package, merged with the newest snapshot, version-checked, signed in `testing-signing`, released with an attestation. **It no longer deploys by itself**: it deploys only with `AUTO_DEPLOY_TESTING` or `deploy=yes` |
-| `deploy-snapshot.yml` | manual or called | Serves a snapshot's signed metadata on `testing` or `stable` (both channels are rebuilt into one Pages site), verifies signatures, attestation and the live repository's versions, records `channels.json` |
+| `deploy-snapshot.yml` | manual or called | Serves a snapshot's signed metadata on `testing` or `stable` (Fedora 45: Testing only; channels are rebuilt into one Pages site), verifies signatures, attestation and the live repository's versions, records `channels.json` |
 | `promote.yml` | manual | `stable` gets what `testing` serves, after a `stable-promotion` reviewer approves |
 | `images.yml` | manual or after a testing deploy (`AUTO_IMAGES`) | Builds an image; `channel` sets its repository URL |
 | `publish-payload.yml` | manual | Signed installer payload release from a successful image run; catalog adoption stays manual |
@@ -202,6 +272,43 @@ gh workflow run promote.yml -R aurora-silicon/fedora-aurora --ref main
 `publish.yml -f build-run='<ids>' -f base-release=<tag> -f release-tag=<tag>` still works, and now needs
 `-f deploy=yes` to go live as it used to.
 
+For Fedora 45 Testing, select the release explicitly (both workflows default to Fedora 44):
+
+```sh
+gh workflow run publish.yml -R aurora-silicon/fedora-aurora --ref main -f fedora-release=45 -f deploy=yes
+gh workflow run deploy-snapshot.yml -R aurora-silicon/fedora-aurora --ref main -f fedora-release=45 -f channel=testing -f release-tag=testing-f45-YYYYMMDD.N
+```
+
+The second command deploys an existing signed snapshot instead of publishing a new one.
+
+### Aurora GCP RPM producers
+
+Testing verifies the native binary and source RPMs before signing. Main push and manual builds use
+the 32-vCPU pool for every aarch64 recipe except Firefox, the Flatpak GL builder, libva and
+mil-hwx-compiler; pull requests, those four and the x86 FEX guest recipes stay on GitHub's
+runners. A manual run can set `releases: 44` to build Fedora 44 only. The provenance contract covers these native Fedora 44 and 45 jobs from
+`main` in `rpms.yml` (workflow ID `388336729`).
+Under the GCP policy each RPM must have an attestation from the exact repository, source commit
+and workflow signer, with a certificate for the successful package job's run attempt.
+`runnerEnvironment` in that certificate stays `self-hosted`. Hosted producers keep their
+hosted-only attestation check.
+
+`rpm_provenance.gcp_build_invocations(metadata, repository, package, fedora, *, jobs=None, api=None)`
+takes the live run record and returns eligible invocation URIs mapped to job IDs.
+`verify_rpm(path, repository, source_sha, invocations)` verifies an original build output and
+returns its GCP invocation URI or `None` for verified hosted provenance. Testing records verified
+GCP evidence in the corresponding `builds.json` receipt under `gcp_provenance`. The record holds
+`schema` (1), `source_sha`, `run_id`, and `rpms`. Each entry in `rpms` is keyed by the original RPM
+filename and holds its unsigned `sha256`, `invocation_uri` and `job_id`.
+
+An Edge consumer can call
+`verified_gcp_receipt(receipt, live_run_metadata, repository, fedora, *, jobs=None, api=None)`
+after authenticating the hosted Testing snapshot attestation and checking the selected receipt
+against the published asset, source recipe and shared build tooling. It verifies coverage of all
+original RPMs and checks the recorded invocation against the live producing job. Use Testing's
+snapshot attestation to authenticate the signed RPM bytes, since signing changes their digests.
+Carried packages still require an eligible producer under the shared-tooling checks.
+
 ## Notes
 
 - Changing `rpms.yml`, `scripts/build-rpm`, `scripts/fetch-sources.py` or `scripts/build-receipt.py`
@@ -213,14 +320,24 @@ gh workflow run promote.yml -R aurora-silicon/fedora-aurora --ref main
 
 ## Edge
 
-Edge is offered to the Macs whose chip family the adopted Edge train's rows qualify, one named machine per family; every other Mac stays on Nightly. The [Edge train document](https://github.com/aurora-silicon/aurora-distributions/blob/main/docs/edge-train.md) lists the families and machines. Its feed is `https://aurorasilicon.org/fedora-aurora/44/edge/aarch64` (Fedora 44 only), and it moves only with the adopted aurora-distributions Edge train.
+Edge is offered to the Macs whose chip family the adopted Edge train's rows qualify, one named machine per family; every other Mac stays on Nightly. The [Edge train document](https://github.com/aurora-silicon/aurora-distributions/blob/main/docs/edge-train.md) lists the families and machines. Its feeds are `https://aurorasilicon.org/fedora-aurora/44/edge/aarch64` (Fedora 44) and `https://aurorasilicon.org/fedora-aurora/45/edge/aarch64` (Fedora 45), and each moves only with the adopted aurora-distributions Edge train.
 
 | Step | How |
 |---|---|
-| Edge RPMs | `edge-staging/<pair>` branch with the kernel and Mesa pins (never merged), `rpms.yml` dispatched on it, then `edge-f44-sign-rpms.yml` on main (`sign=true`) |
-| Edge snapshot | `publish-edge.yml -f signing-run=<signer run> -f base-release=testing-YYYYMMDD.N` (add `-f mesa-signing-run=<edge-f44-sign-mesa-replacement.yml run>` when the pair's Mesa was re-signed separately, as for the alpha.2 respin): the Testing snapshot with its kernel and Mesa RPMs replaced by the signer's exact RPMs (`scripts/edge-snapshot.py`), refused if any `Requires` is unmet (`scripts/check-repository-closure`), repository metadata signed in `testing-signing`, release `edge-YYYYMMDD.N` with `edge-sources.json` |
-| Images | `images.yml -f channel=edge -f edge-snapshot=edge-YYYYMMDD.N -f profile=…`: KIWI installs from the snapshot's signed metadata (packages are its release assets); the installed `aurora.repo` follows the Edge feed; `edge-image-proof.json` (schema 2) is attested and shipped |
+| Edge snapshot (signed Testing base, F44/F45) | `publish-edge.yml -f fedora-release=44 -f linux-publication=<RUN_ID/ATTEMPT> -f base-release=testing-YYYYMMDD.N` (or `-f fedora-release=45 -f base-release=testing-f45-YYYYMMDD.N`, leaving `signing-run` empty): authenticates the Testing snapshot and its native build provenance (`scripts/verify-edge-base.py`), verifies the exact published Linux Edge attempt and Mesa `aurora-wip` ancestry, checks package closure (`scripts/check-repository-closure`), signs repository metadata in `testing-signing`, and publishes `edge-YYYYMMDD.N` (or `edge-f45-YYYYMMDD.N`) with `edge-sources.json` |
+| Edge snapshot (legacy F44 overlay) | `publish-edge.yml -f fedora-release=44 -f signing-run=<signer run> -f linux-publication=<RUN_ID/ATTEMPT> -f base-release=testing-YYYYMMDD.N` (add `-f mesa-signing-run=<edge-f44-sign-mesa-replacement.yml run>` when Mesa was re-signed separately): for a new overlay attempt, `-f linux-publication` is mandatory; omit `linux-publication` only when refreshing the Testing userspace of an already-adopted schema-v1 Fedora 44 overlay (bound to the adopted train's `signing_run`, pair, and signed kernel/Mesa manifest digests) |
+| Images | `images.yml -f fedora-release=44 -f channel=edge -f edge-snapshot=edge-YYYYMMDD.N -f profile=…` (pass `-f fedora-release=44` explicitly because `images.yml` defaults to `45`; use `-f fedora-release=45 -f edge-snapshot=edge-f45-YYYYMMDD.N` for Fedora 45): KIWI installs from the snapshot's signed metadata (packages are its release assets); the installed `aurora.repo` follows the Edge feed; `edge-image-proof.json` (schema 2) is attested and shipped |
 | Payloads | `publish-edge-payload.yml` per profile, after the train record is on aurora-distributions main |
-| Feed | `deploy-snapshot.yml -f channel=edge -f release-tag=edge-…`: serves only the snapshot the adopted train names, or a refresh carrying the very same signed kernel and Mesa RPMs (newer Testing userspace; `channel-site.py edge_gate`) |
+| Feed | `deploy-snapshot.yml -f fedora-release=44 -f channel=edge -f release-tag=edge-…` (or `-f fedora-release=45 -f release-tag=edge-f45-…`): serves only the snapshot the adopted train names, or a Fedora 44 refresh carrying the very same signed kernel and Mesa RPM digests (`channel-site.py edge_gate`) |
+
+For a native GCP package, Edge checks the receipt in the hosted Testing snapshot against the
+original unsigned build ZIP. The publisher adds only `gcp_provenance` to that receipt. A
+single RPM attestation must cover every original binary and source RPM and identify the
+same `main` run attempt as the recorded GCP job. Qualification branches are ineligible for
+production. Hosted packages continue to require a GitHub-hosted attestation and builder job.
+Replay uses the recorded attempt's live status and jobs; later reruns and unrelated
+attestations do not change that attempt's eligibility. Historical hosted snapshots may
+omit the GCP build script only when Git proves it absent in both compared trees. All
+other shared inputs remain required, and crossing a tooling change requires fresh builds.
 
 Edge carries Firefox's 7-day deadline, like Stable (`check-firefox-security.py`), so refresh snapshots keep Firefox current between trains. Neo installs from the alpha.1 and alpha.2 images have `enabled=0` in `aurora.repo`; the one-time command in the Edge train document moves them to the feed.

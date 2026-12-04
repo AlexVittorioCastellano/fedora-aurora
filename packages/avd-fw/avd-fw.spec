@@ -1,10 +1,10 @@
-%global commit ea8ae7c8b19057865b99f16522e122566dabdaf4
+%global commit c5c9d7a7f8857556f006814e48a883783b21d5b0
 %global debug_package %{nil}
 # These are bare-metal ARM firmware and retained linked symbols, not host code.
 %global __strip /usr/bin/true
 Name: avd-fw
 Version: 0.1
-Release: 4%{?dist}.aurora
+Release: 5%{?dist}.aurora
 Summary: Open Apple Video Decoder firmware from Aurora
 License: MIT
 URL: https://github.com/aurora-silicon/avd-fw
@@ -41,6 +41,9 @@ install -m644 build/avd-fw-*.elf %{buildroot}%{_prefix}/lib/debug/firmware/apple
 %{_prefix}/lib/debug/firmware/apple/avd-fw-*.elf
 
 %changelog
+* Tue Dec 01 2026 Ryan Murray <ryan@aurorasilicon.org> - 0.1-5
+- Track avd-fw main at c5c9d7a7.
+
 * Sat Nov 21 2026 Ryan Murray <ryan@aurorasilicon.org> - 0.1-4
 - Update to ea8ae7c8: the v4 (T8122, M3) image is laid out for the CM3 SRAM
   at +0x90000 (aperture 0x01090000, 64 KiB), where the firmware actually

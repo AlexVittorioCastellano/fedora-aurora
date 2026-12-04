@@ -16,7 +16,6 @@ back until the new client sets one. Destroying the control, the output
 going away, or the output's gamma size changing restores the ramp the
 output had before (or what night light and the profile call for now).
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  src/meson.build                          |   2 +
  src/wayland/meta-wayland-gamma-control.c | 379 +++++++++++++++++++++++

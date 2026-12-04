@@ -16,7 +16,6 @@ ramp swaps the texture and keeps the offscreen; clearing it drops the
 offscreen again when nothing else needs one, so views without a ramp
 paint exactly as before.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  clutter/clutter/clutter-stage-view.c | 190 +++++++++++++++++++++++++++
  clutter/clutter/clutter-stage-view.h |  10 ++

@@ -26,12 +26,6 @@ importer = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(importer)
 
 
-def attests(commit):
-    workflow = subprocess.run(['git', '-C', str(ROOT), 'show', f'{commit}:.github/workflows/rpms.yml'],
-                              capture_output=True, text=True)
-    return 'actions/attest-build-provenance' in workflow.stdout
-
-
 def unpack(archive, destination):
     with zipfile.ZipFile(archive) as entries:
         if sum(entry.file_size for entry in entries.infolist()) > 4 * 1024**3:
@@ -72,14 +66,8 @@ def collect(plan, repository, output, downloads, fedora=44):
                 raise ValueError(f'{name}: artifact digest mismatch')
             unpack(archive, artifacts / fedoralib.artifact(name, fedora))
             archive.unlink()
-            if attests(metadata['head_sha']):
-                for rpm in sorted((artifacts / fedoralib.artifact(name, fedora) / 'out').glob('*rpms/*.rpm')):
-                    subprocess.run(['gh', 'attestation', 'verify', str(rpm), '--repo', repository,
-                                    '--signer-workflow', f'{repository}/.github/workflows/rpms.yml',
-                                    '--source-digest', metadata['head_sha'], '--deny-self-hosted-runners'],
-                                   check=True, stdout=subprocess.DEVNULL)
         count = importer.import_build(ROOT, metadata, artifacts, output, repository, matching_only=False,
-                                      packages=set(group['packages']), fedora=fedora)
+                                      packages=set(group['packages']), fedora=fedora, verify_provenance=True)
         if count != len(group['packages']):
             raise ValueError(f'run {run}: expected {len(group["packages"])} packages, imported {count}')
         shutil.rmtree(artifacts)
