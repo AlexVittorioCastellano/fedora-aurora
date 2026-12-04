@@ -1056,12 +1056,13 @@ class Update:
         the pending list only by binding or by going away, so wait for those
         uevents rather than judge one sample. Each bind also moves every pending
         device off the list while the kernel probes it again, and one that defers
-        again goes back on it without a uevent. So a device seen pending is waited
-        for until it binds or goes away, or until the list has stayed empty for
-        PROBE_QUIET_SECONDS without a uevent, its probe having ended in an error
-        the commit's checks judge. A device that never binds keeps this waiting,
-        and aurora-stage2-guard.timer returns the trial as for any boot that does
-        not commit. Run outside the updater's lock, so the guard can take it.
+        again goes back on it without a uevent; the kernel shows no sign of a
+        retry still running, so a quiet list proves nothing. A device seen
+        pending is therefore waited for until it binds or goes away, looking again
+        after PROBE_QUIET_SECONDS without a uevent. A device that never binds (one
+        whose probe ended in an error, too) keeps this waiting, and
+        aurora-stage2-guard.timer returns the trial as for any boot that does not
+        commit. Run outside the updater's lock, so the guard can take it.
         """
         if not self.chosen('aurora,trial'):
             return
@@ -1070,13 +1071,12 @@ class Update:
             next(events)  # Subscribed before the first look: no bind is missed.
             seen = {}
             shown = None
-            quiet = False
             while True:
                 pending = self.deferred_dt_devices()
                 seen.update(pending)
                 waiting = {name: reason for name, reason in seen.items()
                            if name in pending or not self.probe_settled(name)}
-                if not waiting or (quiet and not pending):
+                if not waiting:
                     return
                 if waiting != shown:
                     print('aurora-stage2-commit: waiting for deferred DT devices to bind: '
@@ -1084,8 +1084,7 @@ class Update:
                                       for name, reason in sorted(waiting.items())), flush=True)
                     shown = waiting
                 for action, name in events:
-                    quiet = action == 'quiet'
-                    if quiet or action == 'overflow' or (action in ('bind', 'remove') and name in waiting):
+                    if action in ('quiet', 'overflow') or (action in ('bind', 'remove') and name in waiting):
                         break
         finally:
             events.close()

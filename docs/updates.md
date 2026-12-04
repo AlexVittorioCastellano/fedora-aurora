@@ -76,10 +76,10 @@ for the DCP to retire the boot framebuffer, a hot-enumerated PCIe function for i
 before it takes the updater's lock, the service waits until no DT device is deferred, rechecking
 each time a deferred device binds or goes away (kernel uevents) and logging the devices it waits
 for. Each bind also takes every deferred device off the kernel's list while it is probed again, and
-one that defers again goes back without a uevent, so a device seen deferred is waited for until it
-binds or goes away, or until the list has stayed empty for five seconds without a uevent (its probe
-ended in an error, which the checks then judge). A device that never binds leaves the trial to the
-guard below.
+one that defers again goes back without a uevent. The kernel shows no sign of a retry still running,
+so a device seen deferred is waited for until it binds or goes away, looking again after five seconds
+without a uevent. A device that never binds, one whose probe ended in an error included, leaves the
+trial uncommitted, to the guard below.
 The service also checks that the candidate still matches its recorded hash and that the booted trial
 path names that candidate. It saves `<target>.prev`, atomically renames `.next` over the live image,
 flushes the ESP, verifies the live image's SHA-256, and removes the marker. The backup remains available

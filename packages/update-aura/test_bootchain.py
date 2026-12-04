@@ -1103,16 +1103,21 @@ soc@200000000 {{ {first_soc} }}; soc@2308000000 {{}}; soc {{ {plain_soc} }}; }};
         self.commit()
         self.assertFalse(self.marker.exists())
 
-    def test_wait_probe_ends_when_a_device_leaves_the_list_unbound_and_all_is_quiet(self):
+    def test_wait_probe_keeps_waiting_while_a_retry_outlasts_the_quiet_interval(self):
         self.trial_setup()
         self.apply()
         self.trial_boot()
         self.sane()
-        self.pci_function('bt')
+        bt = self.pci_function('bt')
         self.put('/sys/kernel/debug/devices_deferred', b'bt\t\n')
+        # Off the list for a retry that outlasts two quiet intervals, back on it
+        # without a uevent, then bound.
         with contextlib.redirect_stdout(io.StringIO()):
-            consumed = self.wait_probe([(b'', ('add', 'unrelated')), (None, ('quiet', None))])
-        self.assertEqual(consumed, [('add', 'unrelated'), ('quiet', None)])
+            consumed = self.wait_probe([(b'', ('add', 'unrelated')), (None, ('quiet', None)),
+                                        (None, ('quiet', None)), (b'bt\t\n', ('quiet', None)),
+                                        (b'', lambda: (self.bind(bt), ('bind', 'bt'))[1])])
+        self.assertEqual(len(consumed), 5)
+        self.assertEqual(consumed[-1][0], 'bind')
 
     def test_wait_probe_keeps_waiting_through_quiet_while_a_device_is_deferred(self):
         self.trial_setup()
