@@ -71,6 +71,11 @@ Older Stage 1 installations keep the direct atomic replacement and `<target>.old
 On a trial boot, `aurora-stage2-commit.service` runs once after the system reaches `multi-user.target`.
 It checks that the root filesystem is mounted on NVMe, no DT-described device remains in deferred
 probe, and every enabled DCP has a bound driver. Debugfs must expose `devices_deferred` for that check.
+A DT device can still be deferred when the service starts and bind moments later: apple-mcc waits
+for the DCP to retire the boot framebuffer, a hot-enumerated PCIe function for its supplier. So
+before it takes the updater's lock, the service waits until no DT device is deferred, rechecking
+each time a deferred device binds or goes away (kernel uevents) and logging the devices it waits
+for. A device that never binds leaves the trial to the guard below.
 The service also checks that the candidate still matches its recorded hash and that the booted trial
 path names that candidate. It saves `<target>.prev`, atomically renames `.next` over the live image,
 flushes the ESP, verifies the live image's SHA-256, and removes the marker. The backup remains available

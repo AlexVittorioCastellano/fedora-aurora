@@ -1016,6 +1016,56 @@ soc@200000000 {{ {first_soc} }}; soc@2308000000 {{}}; soc {{ {plain_soc} }}; }};
         self.commit()
         self.assertFalse(self.marker.exists())
 
+    def wait_probe(self, steps):
+        """Run wait_probe; each uevent step first applies its devices_deferred content, if any."""
+        consumed = []
+        def uevents(update):
+            yield None
+            for content, event in steps:
+                if content is not None:
+                    self.put('/sys/kernel/debug/devices_deferred', content)
+                consumed.append(event)
+                yield event
+            self.fail('wait_probe kept waiting after the last uevent')
+        with patch.object(bootchain.Update, 'uevents', uevents):
+            bootchain.Update(self.root, self.env).wait_probe()
+        return consumed
+
+    def test_wait_probe_waits_for_a_transiently_deferred_dt_device(self):
+        self.trial_setup()
+        self.apply()
+        self.trial_boot()
+        self.sane()
+        self.put('/sys/kernel/debug/devices_deferred',
+                 b'dcp\tapple-mcc: waiting for /soc/dcp to retire boot scanout\nnon-dt-device\n')
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            consumed = self.wait_probe([
+                (None, ('add', 'unrelated')),
+                (None, ('bind', 'unrelated')),
+                (b'', ('bind', 'dcp')),
+            ])
+        self.assertEqual(consumed, [('add', 'unrelated'), ('bind', 'unrelated'), ('bind', 'dcp')])
+        self.assertIn('waiting for deferred DT devices to bind: dcp (apple-mcc: waiting for /soc/dcp',
+                      output.getvalue())
+        self.commit()
+        self.assertFalse(self.marker.exists())
+
+    def test_wait_probe_looks_again_after_a_dropped_uevent(self):
+        self.trial_setup()
+        self.apply()
+        self.trial_boot()
+        self.sane()
+        self.put('/sys/kernel/debug/devices_deferred', b'dcp\n')
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(self.wait_probe([(b'', ('overflow', None))]), [('overflow', None)])
+
+    def test_wait_probe_returns_at_once_off_a_trial_boot(self):
+        self.trial_setup()
+        self.sane()
+        self.put('/sys/kernel/debug/devices_deferred', b'dcp\n')
+        self.assertEqual(self.wait_probe([]), [])
+
     def test_non_nvme_root_refuses_commit(self):
         self.trial_setup()
         self.apply()
