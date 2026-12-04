@@ -1024,6 +1024,8 @@ soc@200000000 {{ {first_soc} }}; soc@2308000000 {{}}; soc {{ {plain_soc} }}; }};
             for content, event in steps:
                 if content is not None:
                     self.put('/sys/kernel/debug/devices_deferred', content)
+                if callable(event):
+                    event = event()
                 consumed.append(event)
                 yield event
             self.fail('wait_probe kept waiting after the last uevent')
@@ -1059,6 +1061,74 @@ soc@200000000 {{ {first_soc} }}; soc@2308000000 {{}}; soc {{ {plain_soc} }}; }};
         self.put('/sys/kernel/debug/devices_deferred', b'dcp\n')
         with contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(self.wait_probe([(b'', ('overflow', None))]), [('overflow', None)])
+
+    def pci_function(self, name):
+        """A DT-described PCI function with no driver bound; returns its sysfs directory."""
+        self.put(f'/proc/device-tree/soc/pcie/{name}/compatible', b'pci106b,1903\0')
+        device = self.root / 'sys/bus/pci/devices' / name
+        device.mkdir(parents=True)
+        (device / 'of_node').symlink_to(self.root / 'proc/device-tree/soc/pcie' / name)
+        return device
+
+    def bind(self, device):
+        driver = self.root / 'sys/bus/pci/drivers/btcentauri'
+        driver.mkdir(parents=True, exist_ok=True)
+        (device / 'driver').symlink_to(driver)
+
+    def test_wait_probe_waits_for_a_device_the_kernel_is_probing_again(self):
+        # J716s: apple-mcc binds, the kernel moves 0000:01:00.2 off the pending list
+        # to probe it again, and it defers again without a uevent.
+        self.trial_setup()
+        self.apply()
+        self.trial_boot()
+        self.sane()
+        bt = self.pci_function('bt')
+        self.put('/sys/kernel/debug/devices_deferred',
+                 b'bt\t\ndcp\tapple-mcc: waiting for /soc/dcp to retire boot scanout\n')
+        def bound(event):
+            def step():
+                self.bind(bt)
+                return event
+            return step
+        with contextlib.redirect_stdout(io.StringIO()):
+            consumed = self.wait_probe([
+                (b'', ('bind', 'dcp')),
+                (b'bt\t\n', ('quiet', None)),
+                (b'', ('add', 'unrelated')),
+                (None, ('bind', 'unrelated')),
+            ] + [(None, bound(('bind', 'bt')))])
+        self.assertEqual(consumed[:4], [('bind', 'dcp'), ('quiet', None), ('add', 'unrelated'),
+                                        ('bind', 'unrelated')])
+        self.assertEqual(len(consumed), 5)
+        self.commit()
+        self.assertFalse(self.marker.exists())
+
+    def test_wait_probe_ends_when_a_device_leaves_the_list_unbound_and_all_is_quiet(self):
+        self.trial_setup()
+        self.apply()
+        self.trial_boot()
+        self.sane()
+        self.pci_function('bt')
+        self.put('/sys/kernel/debug/devices_deferred', b'bt\t\n')
+        with contextlib.redirect_stdout(io.StringIO()):
+            consumed = self.wait_probe([(b'', ('add', 'unrelated')), (None, ('quiet', None))])
+        self.assertEqual(consumed, [('add', 'unrelated'), ('quiet', None)])
+
+    def test_wait_probe_keeps_waiting_through_quiet_while_a_device_is_deferred(self):
+        self.trial_setup()
+        self.apply()
+        self.trial_boot()
+        self.sane()
+        bt = self.pci_function('bt')
+        self.put('/sys/kernel/debug/devices_deferred', b'bt\t\n')
+        def removed():
+            (bt / 'of_node').unlink()
+            bt.rmdir()
+            return 'remove', 'bt'
+        with contextlib.redirect_stdout(io.StringIO()):
+            consumed = self.wait_probe([(None, ('quiet', None)), (None, ('quiet', None)),
+                                        (b'', removed)])
+        self.assertEqual(len(consumed), 3)
 
     def test_wait_probe_returns_at_once_off_a_trial_boot(self):
         self.trial_setup()

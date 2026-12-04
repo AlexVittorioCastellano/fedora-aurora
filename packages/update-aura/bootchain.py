@@ -32,6 +32,9 @@ class Refused(RuntimeError):
 
 
 NETLINK_KOBJECT_UEVENT = 15
+# How long the deferred-probe list must stay empty, with no uevent, before a
+# device that left it unbound is taken to have finished probing.
+PROBE_QUIET_SECONDS = 5
 
 
 # aura's version tags (aura's version.sh): its VERSION, then -<count>-g<commit>
@@ -1018,14 +1021,19 @@ class Update:
 
     def uevents(self):
         """Yield None once subscribed to kernel uevents, then (action, device name) per uevent,
-        or ('overflow', None) when the kernel dropped some."""
+        ('overflow', None) when the kernel dropped some, or ('quiet', None) after
+        PROBE_QUIET_SECONDS without one."""
         with socket.socket(socket.AF_NETLINK, socket.SOCK_DGRAM, NETLINK_KOBJECT_UEVENT) as sock:
             sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 1 << 20)
             sock.bind((0, 1))
+            sock.settimeout(PROBE_QUIET_SECONDS)
             yield None
             while True:
                 try:
                     data = sock.recv(1 << 16)
+                except TimeoutError:
+                    yield 'quiet', None
+                    continue
                 except OSError as error:
                     if error.errno != errno.ENOBUFS:
                         raise
@@ -1034,6 +1042,11 @@ class Update:
                 action, _, devpath = data.split(b'\0', 1)[0].decode('ascii', 'replace').partition('@')
                 yield action, devpath.rpartition('/')[2]
 
+    def probe_settled(self, name):
+        """Whether a device has a bound driver or is gone."""
+        devices = list(self.path('/sys/bus').glob(f'*/devices/{name}'))
+        return not devices or any((device / 'driver').exists() for device in devices)
+
     def wait_probe(self):
         """On a trial boot, return once no DT-described device is in deferred probe.
 
@@ -1041,25 +1054,38 @@ class Update:
         multi-user.target: apple-mcc waits for the DCP to retire the boot
         framebuffer, a hot-enumerated PCIe function for its supplier. It leaves
         the pending list only by binding or by going away, so wait for those
-        uevents rather than judge one sample. A device that never binds keeps
-        this waiting, and aurora-stage2-guard.timer returns the trial as for
-        any boot that does not commit. Run outside the updater's lock, so the
-        guard can take it.
+        uevents rather than judge one sample. Each bind also moves every pending
+        device off the list while the kernel probes it again, and one that defers
+        again goes back on it without a uevent. So a device seen pending is waited
+        for until it binds or goes away, or until the list has stayed empty for
+        PROBE_QUIET_SECONDS without a uevent, its probe having ended in an error
+        the commit's checks judge. A device that never binds keeps this waiting,
+        and aurora-stage2-guard.timer returns the trial as for any boot that does
+        not commit. Run outside the updater's lock, so the guard can take it.
         """
         if not self.chosen('aurora,trial'):
             return
         events = self.uevents()
         try:
             next(events)  # Subscribed before the first look: no bind is missed.
+            seen = {}
             shown = None
-            while pending := self.deferred_dt_devices():
-                if pending != shown:
+            quiet = False
+            while True:
+                pending = self.deferred_dt_devices()
+                seen.update(pending)
+                waiting = {name: reason for name, reason in seen.items()
+                           if name in pending or not self.probe_settled(name)}
+                if not waiting or (quiet and not pending):
+                    return
+                if waiting != shown:
                     print('aurora-stage2-commit: waiting for deferred DT devices to bind: '
                           + '; '.join(f'{name} ({reason or "no reason given"})'
-                                      for name, reason in sorted(pending.items())), flush=True)
-                    shown = pending
+                                      for name, reason in sorted(waiting.items())), flush=True)
+                    shown = waiting
                 for action, name in events:
-                    if action == 'overflow' or (action in ('bind', 'remove') and name in pending):
+                    quiet = action == 'quiet'
+                    if quiet or action == 'overflow' or (action in ('bind', 'remove') and name in waiting):
                         break
         finally:
             events.close()
