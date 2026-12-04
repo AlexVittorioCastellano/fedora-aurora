@@ -1,10 +1,10 @@
-%global commit 873ce2e1f48c66bf2e6b66bdedbfb32559c865b8
+%global commit 8b33067731a5c16bd3958791e637f95e1edee522
 %global shortcommit %{lua:print(string.sub(rpm.expand("%{commit}"), 1, 12))}
-%global snapdate 20261124
+%global snapdate 20261201
 
 Name: aurora-wifi-firmware
 Version: 0.3
-Release: 1.%{snapdate}git%{shortcommit}%{?dist}
+Release: 5.%{snapdate}git%{shortcommit}%{?dist}
 Summary: Keep the Wi-Fi and Bluetooth firmware on the stub firmware's restore image
 License: MIT
 URL: https://github.com/aurora-silicon/aurora-installer/tree/main/tools/wifi-firmware
@@ -59,6 +59,21 @@ install -Dm644 %{SOURCE1} %{buildroot}%{_presetdir}/80-aurora-wifi-firmware.pres
 %{_presetdir}/80-aurora-wifi-firmware.preset
 
 %changelog
+* Tue Dec 01 2026 Ryan Murray <ryan@aurorasilicon.org> - 0.3-5.20261201git8b33067731a5
+- Track aurora-installer main at 8b330677.
+
+* Mon Nov 30 2026 Ryan Murray <ryan@aurorasilicon.org> - 0.3-4.20261130git7c4e4d287501
+- Move to aurora-installer 7c4e4d287501 (aurora-installer#248: secure boot
+  vendorfw pin rebinding and interrupted-rebind recovery).
+
+* Sat Nov 28 2026 Ryan Murray <ryan@aurorasilicon.org> - 0.3-3.20261128gitb2383137c7f6
+- Refresh to aurora-installer b2383137: add the Apple N1 Wi-Fi and Bluetooth
+  firmware (apple/centauri/<board>-ftab.bin) from the stub's restore image on
+  Macs whose device tree has an N1 (aurora-installer#266).
+
+* Wed Nov 25 2026 Ryan Murray <ryan@aurorasilicon.org> - 0.3-2.20261125git4085a62eadbb
+- Refresh to aurora-installer 4085a62e.
+
 * Tue Nov 24 2026 Ryan Murray <81541646+RyanTheTide@users.noreply.github.com> - 0.3-1.20261124git873ce2e1f48c
 - Radio firmware comes only from Apple's restore image of the stub
   firmware's macOS version for this board (aurora-installer#226), never

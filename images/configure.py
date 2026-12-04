@@ -16,6 +16,8 @@ import xml.etree.ElementTree as ET
 HERE = Path(__file__).resolve().parent
 # The image keeps aurora-repos's file, so a later aurora-repos can replace it.
 REPOSITORY_FILE = HERE.parent / "packages/aurora-repos/aurora.repo"
+OVERRIDE_FILE = HERE.parent / "packages/aurora-repos/aurora-override.repo"
+BUILD_REPOSITORY_ALIAS = "aurora-image"
 PROFILES = {
     "fedora-kde": "Workstation-KDE",
     "fedora-gnome": "Workstation-GNOME",
@@ -36,13 +38,15 @@ PACKAGES = {
     ]),
     "components/base.xml": ("Common", [
         "aurora-release", "aurora-repos", "aurora-logos", "aurora-platform", "aurora-remix-scripts",
-        "aurora-firstboot", "aurora-sep", "libfprint", "mesa-aurora-dri-drivers", "mesa-aurora-vulkan-drivers",
+        "aurora-firstboot", "aurora-secboot", "aurora-sep", "libfprint", "mesa-aurora-dri-drivers", "mesa-aurora-vulkan-drivers", "mesa-aurora-va-drivers",
         "mesa-aurora-libOpenCL",
+        "amd-gpu-firmware", "intel-gpu-firmware", "nvidia-gpu-firmware",
         # Flatpak apps load GL and Vulkan from the runtime's GL extension, not
         # the host: without GL.aurora they run Flathub's GL.default Mesa.
         "aurora-flatpak-gl",
-        "aurora-firmware", "avd-fw", "libva-v4l2-request-avd", "upower", "alsa-ucm-conf-aurora", "aurora-audio", "speakerguardd",
-        "speakersafetyd-aurora-profiles",
+        "aurora-firmware", "avd-fw", "libva-v4l2-request-avd", "upower", "alsa-ucm-conf-aurora", "aurora-audio",
+        # The only speaker stack (aurora-audio and aurora-platform require it too).
+        "speakerguardd-v2", "aurora-speaker-upgrade",
         # Fedora's SSH server, on every profile; aurora-release presets it off.
         "openssh-server",
         # The Touch ID security key: installed, off until `aurora-fido enable`.
@@ -58,15 +62,16 @@ PACKAGES = {
         "gamemode", "aurora-gamemode",
     ]),
 }
+INSTALLED = {name for _, names in PACKAGES.values() for name in names}
 # The Fedora hardware-support collection includes the stock firmware bundle.
 # The installer provisions firmware for the target Mac separately.
 STOCK_FIRMWARE = [
-    "linux-firmware", "amd-gpu-firmware", "amd-ucode-firmware",
+    "linux-firmware", "amd-ucode-firmware",
     "atheros-firmware", "brcmfmac-firmware", "cirrus-audio-firmware",
-    "intel-audio-firmware", "intel-gpu-firmware", "intel-npu-firmware",
+    "intel-audio-firmware", "intel-npu-firmware",
     "iwlbluetooth-firmware", "iwlegacy-firmware", "iwlwifi-dvm-firmware",
     "iwlwifi-mld-firmware", "iwlwifi-mvm-firmware", "libertas-firmware",
-    "mt7xxx-firmware", "nvidia-gpu-firmware", "nxpwireless-firmware",
+    "mt7xxx-firmware", "nxpwireless-firmware",
     "qcom-firmware", "qcom-wwan-firmware", "realtek-firmware", "tiwilink-firmware",
 ]
 EXCLUDED = {
@@ -99,7 +104,7 @@ REPLACED = {
     "asahi-platform-metapackage", "asahi-repos", "fedora-asahi-remix-scripts",
     "asahi-scripts", "dracut-asahi", "asahi-fwupdate", "python3-asahi_firmware",
     "linux-firmware-vendor", "update-m1n1",
-    "alsa-ucm-asahi", "mesa-dri-drivers", "mesa-vulkan-drivers",
+    "alsa-ucm-asahi", "mesa-dri-drivers", "mesa-vulkan-drivers", "mesa-va-drivers",
     "fedora-release", "fedora-release-workstation", "fedora-release-kde",
 }
 
@@ -219,7 +224,10 @@ def prepare(source, destination, profile, repository_url, key, fingerprint, lock
                 if node.tag == "ignore":
                     name = node.get("name", "")
                     # Apply the full Aurora list once to the Common profile.
-                    if name in {"generic-release*", "generic-logos*", *STOCK_FIRMWARE}:
+                    # Upstream also ignores packages Aurora installs (the PCIe
+                    # eGPU firmware); dnf5 refuses a request that matches only
+                    # excluded packages, so those ignores go.
+                    if name in {"generic-release*", "generic-logos*", *STOCK_FIRMWARE, *INSTALLED}:
                         parent.remove(node)
         write_xml(tree, path)
 
@@ -260,8 +268,15 @@ def prepare(source, destination, profile, repository_url, key, fingerprint, lock
     (destination / key_name).write_bytes(key_bytes)
     repository = ET.Element("image")
     # Package signatures are checked as for the Fedora repositories above.
+    # The build repository has its own alias. aurora-repos ships a dnf5
+    # override for the [aurora] repository (repo_gpgcheck=1), and once that
+    # package is in the image root dnf5 applies it to a KIWI repository of the
+    # same name too. KIWI imports <signing> keys into the rpm database but
+    # writes no gpgkey= line, so the metadata check finds no key and dnf5
+    # leaves the repository empty: every Aurora package then has "no match".
+    # The installed system keeps the [aurora] repository file written below.
     node = ET.SubElement(repository, "repository", {
-        "type": "rpm-md", "alias": "aurora", "sourcetype": "baseurl", "priority": "1",
+        "type": "rpm-md", "alias": BUILD_REPOSITORY_ALIAS, "sourcetype": "baseurl", "priority": "1",
         "package_gpgcheck": "true",
     })
     origin = ET.SubElement(node, "source", {"path": kiwi_source})
@@ -424,11 +439,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--upstream", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--profile", choices=PROFILES, default="fedora-kde")
+    parser.add_argument("--profile", choices=PROFILES, default="fedora-gnome")
     parser.add_argument("--repository-url", required=True)
     parser.add_argument("--signing-key", type=Path, required=True)
     parser.add_argument("--signing-key-fingerprint", required=True)
-    parser.add_argument("--fedora-release", choices=sorted(LOCKS), default="44")
+    parser.add_argument("--fedora-release", choices=sorted(LOCKS), default="45")
     parser.add_argument("--build-repository", type=Path,
                         help="signed Edge snapshot metadata to install from (images that follow the Edge feed)")
     args = parser.parse_args()

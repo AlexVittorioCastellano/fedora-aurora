@@ -1,10 +1,10 @@
-%global commit b3aaa4a7c75f0fe203ddbf10a161b2328e06aa7d
+%global commit 5144ca722ba007bace65991f79718b6e03bae859
 %global shortcommit %{lua:print(string.sub(rpm.expand("%{commit}"), 1, 12))}
-%global snapdate 20261124
+%global snapdate 20261203
 
 Name: aurora-speaker-upgrade
 Version: 0.1
-Release: 0.25.%{snapdate}git%{shortcommit}%{?dist}
+Release: 0.35.%{snapdate}git%{shortcommit}%{?dist}
 Summary: Move the speakers to speakerguardd v2 with this Mac's own tuning
 # The vendored installer collector (asahi_firmware) and the AEA range port
 # (from macos-firmware-extract) are MIT as well.
@@ -15,21 +15,20 @@ Source1: 50-aurora-speaker-upgrade.preset
 BuildArch: noarch
 BuildRequires: make systemd-rpm-macros python3 python3-cryptography lzfse-libs
 Requires: python3 python3-cryptography lzfse-libs util-linux alsa-utils systemd
-# The switch needs speakerguardd v2; without it the tool refuses and the
-# legacy protection keeps the speakers.
-Recommends: speakerguardd-v2
+# The switch needs speakerguardd v2, the only speaker stack.
+Requires: speakerguardd-v2
 %{?systemd_requires}
 
 %description
-aurora-speaker-upgrade moves an existing install's speakers from the legacy
-protection (speakersafetyd, speakerguardd 0.1) to speakerguardd v2 with the
-Mac's own tuning, and back (--revert). It collects the installer's tuning
+aurora-speaker-upgrade moves an existing install's speakers to speakerguardd
+v2 with the Mac's own tuning. It collects the installer's tuning
 bundle from Linux: from an installer bundle of this unit, the installed
 macOS's System volume, Apple's restore image of that build by HTTP ranges, or
 a collection made on macOS. It stores the bundle root-only, lets v2's silent
 self-check prove it, and switches the kernel's speaker interface only on a
-pass. The legacy stack stays installed and keeps any Mac whose self-check
-refuses. The service is enabled by preset.
+pass. A Mac whose self-check refuses keeps its speakers at the kernel's
+floor: speakersafetyd and speakerguardd 0.1 are no longer shipped. The
+service is enabled by preset.
 
 %prep
 %autosetup -n speakerguardd-%{commit}
@@ -52,6 +51,14 @@ install -Dm644 %{SOURCE1} %{buildroot}%{_presetdir}/50-aurora-speaker-upgrade.pr
 %postun
 %systemd_postun aurora-speaker-upgrade.service
 
+# %%systemd_post applies the preset on the first install only, so a Mac that
+# was installed before the preset shipped (0.1-0.18) and upgraded since still
+# has the unit disabled and never moves to v2. Apply the preset once, on the
+# upgrade from any older build. enable-only: a masked unit stays masked, and
+# the boot unit still moves only a speaker whose playback rows are on record.
+%triggerpostun -- aurora-speaker-upgrade < 0.1-0.27
+systemctl --no-reload --preset-mode=enable-only preset aurora-speaker-upgrade.service >/dev/null 2>&1 || :
+
 %files
 %license LICENSE
 %doc packaging/upgrade/README.md
@@ -62,6 +69,45 @@ install -Dm644 %{SOURCE1} %{buildroot}%{_presetdir}/50-aurora-speaker-upgrade.pr
 %{_presetdir}/50-aurora-speaker-upgrade.preset
 
 %changelog
+* Thu Dec 03 2026 Ryan Murray <ryan@aurorasilicon.org> - 0.1-0.35.20261203git5144ca722ba0
+- Co-pin to speakerguardd main 5144ca72 alongside speakerguardd-v2 (#269, #326-#329).
+
+* Wed Dec 02 2026 Ryan Murray <ryan@aurorasilicon.org> - 0.1-0.34.20261202gitc0b70bf32ae4
+- Co-pin to speakerguardd main c0b70bf3: #325 (speaker protection graph on a dedicated PipeWire RT data loop), #324 (tuning manifest digests in refusal_key()), CI-only #319.
+
+* Tue Dec 01 2026 Ryan Murray <ryan@aurorasilicon.org> - 0.1-0.33.20261201gitaecce8f6f3e1
+- Co-pin to speakerguardd main aecce8f6: #317 (runtime vendorfw lookup), #320/#321/#322 (derive lsm2 fills on Linux from the pinned IPSW and drop live macOS readback).
+
+* Tue Dec 01 2026 Ryan Murray <ryan@aurorasilicon.org> - 0.1-0.32.20261201gitb6ed8eccab66
+- Co-pin to speakerguardd main b6ed8ecc: #313 (leave upgrade scratch directory to the lock holder), #309 (J813 AID42 playback rows).
+
+* Mon Nov 30 2026 Ryan Murray <ryan@aurorasilicon.org> - 0.1-0.31.20261130git51a0d09f4b5b
+- Co-pin to speakerguardd main 51a0d09f: #292 (six-lane LSID static release for K114/K116; speakers without playback rows stay held), #306 (band-0 gain lead law), #219 (K114c sense on the v2 path), #279, #300, #302, #303, #304, #305.
+
+* Sat Nov 28 2026 Ryan Murray <ryan@aurorasilicon.org> - 0.1-0.30.20261128gite0672aca6aa3
+- Co-pin to speakerguardd main e0672aca: #294 (no fallback to the older speaker daemons), #299 (a boot run waits for the speaker card and the restore image), #295 (migration after the Stage 2 commit), #297, #283, #290, #285, #286, #275.
+
+* Sat Nov 28 2026 Ryan Murray <ryan@aurorasilicon.org> - 0.1-0.29.20261127git89b6e40e6dab
+- speakerguardd v2 is the only speaker stack: require it, and say that a
+  Mac whose self-check refuses keeps its speakers at the kernel's floor
+  (speakersafetyd and speakerguardd 0.1 are no longer shipped).
+
+* Fri Nov 27 2026 Ryan Murray <ryan@aurorasilicon.org> - 0.1-0.28.20261127git89b6e40e6dab
+- Rebuilt from speakerguardd main 89b6e40e. speakerguardd#270: the gate
+  data carries the AID12 (J473, Mac mini M2) playback row, so the boot
+  unit moves Mac mini M2 installs to v2.
+
+* Thu Nov 26 2026 Ryan Murray <ryan@aurorasilicon.org> - 0.1-0.27.20261126git7a1f538ca794
+- Rebuilt from speakerguardd main 7a1f538c (speakerguardd#265, #266, #268):
+  speakerguardd-v2's gate data now carries the J713 (AID37) and J615 (AID21)
+  playback rows, so the boot unit moves those installs to v2.
+- Apply the preset once on the upgrade from an older build: installs made
+  before 0.1-0.18 kept the unit disabled through every upgrade since, so
+  their speakers never moved to v2 at boot. A masked unit stays masked.
+
+* Wed Nov 25 2026 Ryan Murray <ryan@aurorasilicon.org> - 0.1-0.26.20261125git4136af409161
+- Refresh to speakerguardd 4136af40 (aligned with speakerguardd-v2).
+
 * Tue Nov 24 2026 Ryan Murray <81541646+RyanTheTide@users.noreply.github.com> - 0.1-0.25.20261124gitb3aaa4a7c75f
 - Rebuilt from speakerguardd main b3aaa4a7 (speakerguardd#250, #251): a
   restore image range cut short is retried and then treated as "not now",

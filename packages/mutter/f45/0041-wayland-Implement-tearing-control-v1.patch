@@ -15,7 +15,6 @@ setting (fullscreen-only by default, always, off) decides which surfaces
 that ask for tearing get it; meta_wayland_tearing_control_get_policy()
 exposes it to the compositor.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  data/org.gnome.mutter.gschema.xml.in       |  25 ++
  src/meson.build                            |   2 +

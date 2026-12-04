@@ -1,5 +1,6 @@
 """Keep the pinned hardware fragment in both configuration and validation."""
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -31,6 +32,14 @@ class UniversalKernelConfig(unittest.TestCase):
                                     capture_output=True, text=True)
             self.assertNotEqual(result.returncode, 0)
             self.assertIn('CONFIG_MT7932_FULLMAC', result.stderr)
+
+    def test_kernel_refuses_the_speakerguardd_it_breaks(self):
+        # linux#3212 needs the speakerguardd-v2 self-check of speakerguardd#269 (0.69).
+        core = (KERNEL / 'kernel-aurora.spec').read_text().split('%package core\n', 1)[1].split('%package ', 1)[0]
+        self.assertRegex(core, r'(?m)^Conflicts: speakerguardd-v2 < 1\.0\.0~alpha\.2-0\.69$')
+        spec = (KERNEL.parent / 'speakerguardd-v2/speakerguardd-v2.spec').read_text()
+        if 'Version: 1.0.0~alpha.2\n' in spec:
+            self.assertGreaterEqual(int(re.search(r'(?m)^Release: 0\.(\d+)\.', spec)[1]), 69)
 
 
 if __name__ == '__main__':

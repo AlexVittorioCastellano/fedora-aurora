@@ -176,15 +176,19 @@ jobs:
             for run in "${runs[@]}"; do
               "$GITHUB_WORKSPACE/scripts/gh-retry" api "repos/$GITHUB_REPOSITORY/actions/runs/$run" > "build-$run.json"
               names=()
-              while read -r name; do names+=(--name "$name"); done < <(
+              while read -r name; do names+=("$name"); done < <(
                 "$GITHUB_WORKSPACE/scripts/gh-retry" api "repos/$GITHUB_REPOSITORY/actions/runs/$run/artifacts?per_page=100" --paginate \
                   --jq '.artifacts[] | select(.expired == false) | .name' |
                   python3 -c 'import os,sys; names=sys.stdin.read().splitlines(); f=os.environ["FEDORA_RELEASE"]; print("\n".join(n for n in names if (n.startswith("rpm-f45-") if f == "45" else n.startswith("rpm-") and not n.startswith("rpm-f45-"))))'
               )
               ((${#names[@]}))
-              gh run download "$run" --repo "$GITHUB_REPOSITORY" "${names[@]}" --dir "downloaded/$run"
+              # One artifact per call: gh unpacks a lone artifact without its own
+              # directory, and import-rpm-build.py reads rpm-*/out/manifests.
+              for name in "${names[@]}"; do
+                gh run download "$run" --repo "$GITHUB_REPOSITORY" --name "$name" --dir "downloaded/$run/$name"
+              done
               python3 scripts/import-rpm-build.py --fedora-release "$FEDORA_RELEASE" --metadata "build-$run.json" --artifacts "downloaded/$run" \
-                --repository "$GITHUB_REPOSITORY" --output input-build --matching-only
+                --repository "$GITHUB_REPOSITORY" --output input-build --matching-only --verify-provenance
             done
           else
             python3 scripts/collect-builds.py --fedora-release "$FEDORA_RELEASE" --plan build-plan.json --repository "$GITHUB_REPOSITORY" \
@@ -215,10 +219,12 @@ jobs:
             ' assemble "${options[@]}"; then
             status=complete
           elif [[ -s missing-packages.txt ]]; then
+            missing=$(cat missing-packages.txt)
             echo 'status=missing' >> "$GITHUB_OUTPUT"
-            echo "rebuild=$(cat missing-packages.txt)" >> "$GITHUB_OUTPUT"
-            echo "Packages without a current build: $(cat missing-packages.txt)" >> "$GITHUB_STEP_SUMMARY"
-            exit 0
+            echo "rebuild=$missing" >> "$GITHUB_OUTPUT"
+            echo "Testing snapshot rejected. Packages without a current build: $missing" >> "$GITHUB_STEP_SUMMARY"
+            echo "::error title=Testing snapshot rejected::Wait for a successful native main build of: $missing"
+            exit 1
           else
             exit 1
           fi

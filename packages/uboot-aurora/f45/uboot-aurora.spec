@@ -1,8 +1,8 @@
 %global debug_package %{nil}
-%global commit 250385f8c8aaafd47a8f7990f6efe0443c28d0b5
+%global commit 5c0d5fe1a222edac2ffad2face9c720a443b7c06
 Name: uboot-aurora
 Version: 2026.07
-Release: 13%{?dist}
+Release: 16%{?dist}
 Summary: Aurora U-Boot for Apple Silicon
 License: GPL-2.0-or-later
 URL: https://github.com/aurora-silicon/u-boot
@@ -10,13 +10,13 @@ Source0: uboot-aurora-%{commit}.tar.gz
 ExclusiveArch: aarch64
 Provides: uboot-images-armv8
 Conflicts: uboot-images-armv8
-BuildRequires: gcc make bc bison flex dtc python3 python3-pyelftools swig openssl3-devel openssl3-devel-engine gnutls-devel
+BuildRequires: gcc make bc bison flex dtc python3 python3-pyelftools swig openssl3-devel openssl3-devel-engine gnutls-devel perl-interpreter
 
 %description
 Aurora U-Boot for Apple Silicon. Built from the recorded Aurora source revision.
 
 %prep
-%autosetup -n u-boot-250385f8c8aaafd47a8f7990f6efe0443c28d0b5
+%autosetup -n u-boot-5c0d5fe1a222edac2ffad2face9c720a443b7c06
 
 %build
 make O=build-aurora apple_m1_defconfig
@@ -32,6 +32,31 @@ install -Dm644 build-aurora/u-boot-nodtb.bin %{buildroot}/usr/lib/asahi-boot/u-b
 /usr/lib/asahi-boot/u-boot-nodtb.bin
 
 %changelog
+* Thu Dec 03 2026 Ryan Murray <ryan@aurorasilicon.org> - 2026.07-16
+- Track U-Boot aurora-wip at 5c0d5fe1 (u-boot#81): non-blocking xHCI
+  interrupt IN and clamped overdue EFI timers so GRUB does not stall with
+  USB HID devices attached.
+
+* Tue Dec 01 2026 Ryan Murray <ryan@aurorasilicon.org> - 2026.07-15
+- Track U-Boot aurora-wip at 1ee10f7e: bypass RTKit helper allocations ignore
+  an apple,dma-range that does not cover RAM (u-boot#79). With Aura 1.0.0b18
+  writing the MTP DMA window on T8112, the M2 MacBook Air keyboard and
+  trackpad come up again.
+
+* Sat Nov 28 2026 Ryan Murray <ryan@aurorasilicon.org> - 2026.07-14
+- Track U-Boot aurora-wip at 84382f65: adds cold MTP handoff (u-boot#69),
+  blinking text cursor and ANSI line-start fix for GRUB (u-boot#74),
+  faster /reserved-memory parsing (u-boot#75) and default Aura enforce
+  policy support (u-boot#78), on top of 5445237:
+- Track U-Boot aurora-wip at 5445237. U-Boot binds the T8140 and T8142
+  NVMe controllers (u-boot#47) and picks the ESP on every Apple NVMe
+  controller (u-boot#50), so an M5 MacBook Air boots from its internal
+  disk instead of stopping at the prompt (aurora-installer#143). Also in
+  this range: the trackpad and keyboard are handed over running where
+  the device tree says so (u-boot#67), the J713 ISP address filter
+  (u-boot#52), the DockChannel named data window (u-boot#59) and power
+  state changes bounded in milliseconds (u-boot#64).
+
 * Tue Nov 10 2026 Ryan Murray <ryan@aurorasilicon.org> - 2026.07-13
 - Track U-Boot aurora-wip at 250385f. On a normal boot U-Boot stays
   quiet on screen and keeps the loader's picture, so the aura logo stays

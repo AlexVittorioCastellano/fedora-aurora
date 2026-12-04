@@ -1,7 +1,7 @@
-%global commit 72eaf547174745b9c1e008faeeaa1e98b80bc310
+%global commit 068b56677595bd5db90769c633f3cb21d91da27d
 Name: aurora-sep-sk
 Version: 0.1.0
-Release: 1%{?dist}
+Release: 2%{?dist}
 Summary: OpenSSH security-key provider for Secure Enclave keys
 License: MIT
 URL: https://github.com/aurora-silicon/aurora-sep-userspace
@@ -60,6 +60,9 @@ udevadm trigger --action=change --subsystem-match=misc --sysname-match=sep-key >
 %{_sysusersdir}/aurora-sep-key.conf
 
 %changelog
+* Tue Dec 01 2026 Ryan Murray <ryan@aurorasilicon.org> - 0.1.0-2
+- Align aurora-sep-userspace source pin to 068b5667.
+
 * Mon Nov 09 2026 Ryan Murray <81541646+RyanTheTide@users.noreply.github.com> - 0.1.0-1
 - Package aurora-sep-userspace's sk/: OpenSSH ecdsa-sk keys in the Secure
   Enclave, with the sep-key group udev rule and its sysusers entry.

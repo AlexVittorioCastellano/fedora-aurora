@@ -12,7 +12,6 @@ plugged in while locked typed into it instead of the lock surface.
 Invalidate the key focus through the current handler instead; without
 a handler grabbing the focus this still resolves to the input focus.
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  src/wayland/meta-wayland-keyboard.c | 18 +++++++++++++++++-
  1 file changed, 17 insertions(+), 1 deletion(-)

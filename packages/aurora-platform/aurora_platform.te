@@ -1,11 +1,14 @@
-policy_module(aurora_platform, 1.0.2)
+policy_module(aurora_platform, 1.0.3)
 
 gen_require(`
 	type init_t, kernel_t, xserver_misc_device_t;
 	type xdm_t, unconfined_service_t;
+	type systemd_oomd_t, cgroup_t;
 	class netlink_kobject_uevent_socket getattr;
 	class chr_file map;
 	class key view;
+	class capability dac_override;
+	class file write;
 ')
 
 # systemd creates udev's kernel uevent socket (systemd-udevd-kernel.socket)
@@ -26,6 +29,16 @@ allow init_t kernel_t:netlink_kobject_uevent_socket getattr;
 # its framebuffer was denied (4 of the last 40 boots on the Neo). kernel_t may
 # already read and write the node; let it map it too.
 allow kernel_t xserver_misc_device_t:chr_file map;
+
+# systemd-oomd runs as the unprivileged systemd-oom user with
+# AmbientCapabilities=CAP_KILL CAP_DAC_OVERRIDE and terminates user cgroups
+# by setting the user.oomd_ooms xattr and writing "1" to user-owned mode 0200
+# cgroup.kill files (cgroup_t). Fedora 44/45 selinux-policy-targeted omits
+# dac_override and cgroup_t:file write for systemd_oomd_t (and silently
+# dontaudits both), so systemd-oomd logs "Marked ... for killing" while
+# failing with EACCES on every user.slice kill. Grant only those two.
+allow systemd_oomd_t systemd_oomd_t:capability dac_override;
+allow systemd_oomd_t cgroup_t:file write;
 
 # pam_gdm looks for the "cryptsetup" passphrase that systemd-cryptsetup left
 # in the kernel keyring (libkeyutils find_key_by_type_and_desc), which reads

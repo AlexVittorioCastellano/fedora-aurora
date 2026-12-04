@@ -11,7 +11,7 @@ RELEASES = (44, 45)
 # (ci-plan.py); keeping the set here means the two cannot drift apart.
 SHARED = ('.github/workflows/rpms.yml', 'scripts/build-rpm', 'scripts/fetch-sources.py',
           'scripts/fetch-fedora-lookaside.py', 'scripts/build-receipt.py',
-          'scripts/build-flatpak-gl-repo', 'scripts/fedoralib.py')
+          'scripts/build-flatpak-gl-repo', 'scripts/fedoralib.py', '.github/ci/build-rpm-on-gcp.sh')
 
 
 def release(value):

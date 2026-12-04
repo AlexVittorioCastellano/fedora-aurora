@@ -100,7 +100,7 @@ Name:           ffmpeg
 %global pkg_name %{name}%{?pkg_suffix}
 
 Version:        9.0.2
-Release:        4%{?dist}.aurora1
+Release:        4%{?dist}.aurora2
 Summary:        A complete solution to record, convert and stream audio and video
 License:        GPL-3.0-or-later
 URL:            https://ffmpeg.org/
@@ -136,6 +136,7 @@ Patch7:         https://code.ffmpeg.org/FFmpeg/FFmpeg/commit/a7502e5ff39ef53d475
 Patch900:       0001-avcodec-v4l2_buffers-use-the-driver-s-strides-for-si.patch
 Patch901:       0002-avcodec-v4l2_context-pick-the-raw-V4L2-format-the-dr.patch
 Patch902:       0003-avcodec-v4l2_m2m-add-ProRes-decoder-and-encoder.patch
+Patch903:       0004-avcodec-v4l2_m2m-pass-ProRes-encoder-colour-tags.patch
 
 # Add first_dts getter to libavformat for Chromium
 # See: https://bugzilla.redhat.com/show_bug.cgi?id=2240127
@@ -995,6 +996,9 @@ rm -rf %{buildroot}%{_datadir}
 
 
 %changelog
+* Wed Dec 02 2026 e-fu <719935+e-fu@users.noreply.github.com> - 9.0.2-4.aurora2
+- Pass ProRes encoder colour tags to the V4L2 OUTPUT queue
+
 * Fri Nov 20 2026 Ryan Murray <ryan@aurorasilicon.org> - 9.0.2-4.aurora1
 - Rebuild of Fedora 45's ffmpeg-9.0.2-4
 - Add the prores_v4l2m2m decoder and encoder (V4L2 mem2mem ProRes, the
